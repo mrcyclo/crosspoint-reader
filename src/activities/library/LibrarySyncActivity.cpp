@@ -22,6 +22,7 @@
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
 #include "util/BookCacheUtils.h"
+#include "util/OpdsFeedError.h"
 #include "util/OpdsFilename.h"
 #include "util/UrlUtils.h"
 
@@ -29,6 +30,7 @@ namespace {
 
 constexpr int MAX_FEED_PAGES = 50;
 constexpr size_t MAX_STATE_BYTES = 64 * 1024;
+constexpr int MAX_MESSAGE_LINES = 2;
 
 // The state TSV has no escaping, so a tab or newline in any field would split the row.
 bool tsvSafe(const std::string& value) { return value.find_first_of("\t\n\r") == std::string::npos; }
@@ -59,6 +61,34 @@ freeink::opds::HttpAuth serverAuth(const OpdsServer& server, const std::string& 
   auth.password = server.password;
   auth.headers = server.activeCustomHeaders();
   return auth;
+}
+
+// Same mapping as the OPDS browser's feedFailureMessage(). It reads the status of HttpDownloader's last request,
+// so call it right after the failed fetch.
+StrId feedFailureMessage() {
+  switch (classifyFeedFailure(HttpDownloader::lastStatus(), HttpDownloader::lastAnswerRedirected())) {
+    case OpdsFeedError::Unreachable:
+      return StrId::STR_FEED_UNREACHABLE;
+    case OpdsFeedError::Unauthorized:
+      return StrId::STR_FEED_UNAUTHORIZED;
+    case OpdsFeedError::Redirected:
+      return StrId::STR_FEED_REDIRECTED;
+    case OpdsFeedError::ServerError:
+      return StrId::STR_FEED_SERVER_ERROR;
+    case OpdsFeedError::Other:
+      break;
+  }
+  return StrId::STR_FETCH_FEED_FAILED;
+}
+
+// Text that fits stays on one line at y; longer text (some translations) wraps onto a second line below it.
+void drawMessage(const GfxRenderer& renderer, const int y, const int fontId, const char* text,
+                 const EpdFontFamily::Style style) {
+  const int padding = UITheme::getInstance().getMetrics().contentSidePadding;
+  const Rect bounds{padding, y, renderer.getScreenWidth() - 2 * padding,
+                    MAX_MESSAGE_LINES * renderer.getLineHeight(fontId)};
+  UITheme::drawCenteredWrappedText(renderer, bounds, fontId, text, MAX_MESSAGE_LINES, true, style,
+                                   UITheme::TextVerticalAlignment::TOP);
 }
 
 }  // namespace
@@ -157,6 +187,8 @@ bool LibrarySyncActivity::fetchFeed() {
         auth.username, auth.password, auth.headers);
     if (!fetched || !parseOk || !parser.finish()) {
       LOG_ERR("SYNC", "Feed page %d failed (HTTP %d): %s", page + 1, HttpDownloader::lastStatus(), url.c_str());
+      const bool httpFailed = !fetched && parseOk;
+      feedError = httpFailed ? feedFailureMessage() : StrId::STR_PARSE_FEED_FAILED;
       return false;
     }
     for (const auto& entry : parser.entries()) {
@@ -362,9 +394,8 @@ void LibrarySyncActivity::render(RenderLock&&) {
   const char* hint = tr(STR_BACK);
   switch (state) {
     case State::NoServer:
-      renderer.drawCenteredText(UI_12_FONT_ID, midY,
-                                OPDS_STORE.getCount() == 0 ? tr(STR_NO_SERVERS) : tr(STR_NO_SERVER_URL), true,
-                                EpdFontFamily::BOLD);
+      drawMessage(renderer, midY, UI_12_FONT_ID,
+                  OPDS_STORE.getCount() == 0 ? tr(STR_NO_SERVERS) : tr(STR_NO_SERVER_URL), EpdFontFamily::BOLD);
       break;
     case State::WifiSelection:
     case State::Loading:
@@ -383,7 +414,7 @@ void LibrarySyncActivity::render(RenderLock&&) {
     }
     case State::Failed:
       renderer.drawCenteredText(UI_12_FONT_ID, midY - 20, tr(STR_ERROR_MSG), true, EpdFontFamily::BOLD);
-      renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, tr(STR_DOWNLOAD_FAILED));
+      drawMessage(renderer, midY + 10, UI_10_FONT_ID, I18N.get(feedError), EpdFontFamily::REGULAR);
       break;
     case State::Done:
       snprintf(line, sizeof(line), tr(STR_SYNC_BOOKS_SUMMARY), updated, failed);

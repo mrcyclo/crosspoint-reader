@@ -1,5 +1,6 @@
 #pragma once
 
+#include <I18n.h>
 #include <OpdsSyncFeed.h>
 
 #include <string>
@@ -39,6 +40,7 @@ class LibrarySyncActivity final : public Activity {
   State state = State::Loading;
   bool tearDownWifiOnExit = false;
   bool cancelRequested = false;
+  StrId feedError = StrId::STR_FETCH_FEED_FAILED;
 
   std::vector<autosync::FeedEntry> entries;
   std::vector<autosync::SyncedBook> synced;
