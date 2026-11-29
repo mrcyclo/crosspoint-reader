@@ -65,7 +65,7 @@ freeink::opds::HttpAuth serverAuth(const OpdsServer& server, const std::string& 
 
 void LibrarySyncActivity::onEnter() {
   Activity::onEnter();
-  if (OPDS_STORE.getCount() == 0) {
+  if (OPDS_STORE.getCount() == 0 || OPDS_STORE.getServers().front().url.empty()) {
     state = State::NoServer;
     requestUpdate();
     return;
@@ -362,7 +362,9 @@ void LibrarySyncActivity::render(RenderLock&&) {
   const char* hint = tr(STR_BACK);
   switch (state) {
     case State::NoServer:
-      renderer.drawCenteredText(UI_12_FONT_ID, midY, tr(STR_SYNC_BOOKS_NO_SERVER), true, EpdFontFamily::BOLD);
+      renderer.drawCenteredText(UI_12_FONT_ID, midY,
+                                OPDS_STORE.getCount() == 0 ? tr(STR_NO_SERVERS) : tr(STR_NO_SERVER_URL), true,
+                                EpdFontFamily::BOLD);
       break;
     case State::WifiSelection:
     case State::Loading:
