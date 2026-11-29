@@ -213,7 +213,7 @@ bool tryJoin(const Candidate& candidate, const Deadline& deadline, const uint32_
 bool connectSavedWifi(const Deadline& deadline) {
   if (WiFi.status() == WL_CONNECTED) return true;
 
-  // The store is otherwise loaded only when WifiSelectionActivity opens.
+  // This can be the first Wi-Fi use since boot or deep-sleep wake.
   WIFI_STORE.loadFromFile();
   if (WIFI_STORE.getCredentialCount() == 0) {
     LOG_DBG("AUTOSYNC", "No saved Wi-Fi networks");
