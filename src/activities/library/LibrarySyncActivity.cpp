@@ -394,9 +394,8 @@ void LibrarySyncActivity::render(RenderLock&&) {
   const char* hint = tr(STR_BACK);
   switch (state) {
     case State::NoServer:
-      renderer.drawCenteredText(UI_12_FONT_ID, midY,
-                                OPDS_STORE.getCount() == 0 ? tr(STR_NO_SERVERS) : tr(STR_NO_SERVER_URL), true,
-                                EpdFontFamily::BOLD);
+      drawMessage(renderer, midY, UI_12_FONT_ID,
+                  OPDS_STORE.getCount() == 0 ? tr(STR_NO_SERVERS) : tr(STR_NO_SERVER_URL), EpdFontFamily::BOLD);
       break;
     case State::WifiSelection:
     case State::Loading:
