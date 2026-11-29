@@ -1,12 +1,14 @@
 #include "LibrarySyncActivity.h"
 
 #include <Arduino.h>
+#include <FetchOrigin.h>
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <LibraryBuilder.h>
 #include <Logging.h>
+#include <OpdsTransport.h>
 #include <WiFi.h>
 
 #include <algorithm>
@@ -21,6 +23,7 @@
 #include "network/HttpDownloader.h"
 #include "util/BookCacheUtils.h"
 #include "util/OpdsFilename.h"
+#include "util/UrlUtils.h"
 
 namespace {
 
@@ -45,6 +48,17 @@ std::optional<size_t> fileSize(const std::string& path) {
   const size_t size = file.fileSize();
   file.close();
   return size;
+}
+
+// Feed links can point to any host, and HttpDownloader sends credentials to the URL a request starts from.
+// Send the login and custom headers only to the configured server's origin, as OpdsClient does.
+freeink::opds::HttpAuth serverAuth(const OpdsServer& server, const std::string& url) {
+  freeink::opds::HttpAuth auth;
+  if (freeink::fetchOrigin(url) != freeink::fetchOrigin(UrlUtils::ensureProtocol(server.url))) return auth;
+  auth.username = server.username;
+  auth.password = server.password;
+  auth.headers = server.activeCustomHeaders();
+  return auth;
 }
 
 }  // namespace
@@ -129,18 +143,18 @@ void LibrarySyncActivity::loop() {
 
 bool LibrarySyncActivity::fetchFeed() {
   const OpdsServer& server = OPDS_STORE.getServers().front();
-  const std::vector<HttpDownloader::Header> headers = server.activeCustomHeaders();
-  std::string url = server.url;
+  std::string url = UrlUtils::ensureProtocol(server.url);
   for (int page = 0; page < MAX_FEED_PAGES && !url.empty(); ++page) {
     autosync::OpdsSyncFeedParser parser;
     bool parseOk = true;
+    const freeink::opds::HttpAuth auth = serverAuth(server, url);
     const bool fetched = HttpDownloader::fetchUrl(
         url,
         [&parser, &parseOk](const uint8_t* data, const size_t len) {
           parseOk = parser.feed(reinterpret_cast<const char*>(data), len);
           return parseOk;
         },
-        server.username, server.password, headers);
+        auth.username, auth.password, auth.headers);
     if (!fetched || !parseOk || !parser.finish()) {
       LOG_ERR("SYNC", "Feed page %d failed (HTTP %d): %s", page + 1, HttpDownloader::lastStatus(), url.c_str());
       return false;
@@ -246,9 +260,10 @@ bool LibrarySyncActivity::downloadBook(const Job& job) {
   }
 
   LOG_INF("SYNC", "Downloading %s -> %s", entry.href.c_str(), job.dest.c_str());
+  const freeink::opds::HttpAuth auth = serverAuth(server, entry.href);
   const auto result = HttpDownloader::downloadToFile(
-      entry.href, staged, [this](size_t, size_t) { pollCancel(true); }, &cancelRequested, server.username,
-      server.password, server.activeCustomHeaders());
+      entry.href, staged, [this](size_t, size_t) { pollCancel(true); }, &cancelRequested, auth.username, auth.password,
+      auth.headers);
   if (result != HttpDownloader::OK) {
     LOG_ERR("SYNC", "Download failed (%d): %s", static_cast<int>(result), entry.title.c_str());
     return false;
