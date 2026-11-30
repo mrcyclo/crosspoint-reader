@@ -112,9 +112,10 @@ class KOReaderSyncClient {
   /**
    * Update reading progress for a document.
    * @param progress The progress data to upload
+   * @param serverTimestamp Output when not null: the response's "timestamp", 0 when it has none
    * @return OK on success, error code on failure
    */
-  static Error updateProgress(const KOReaderProgress& progress);
+  static Error updateProgress(const KOReaderProgress& progress, int64_t* serverTimestamp = nullptr);
 
   /**
    * Get human-readable error message.

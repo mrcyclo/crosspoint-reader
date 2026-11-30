@@ -29,7 +29,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   out.progress = primary ? "/primary" : "/alternate";
   return OK;
 }
-KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgress&) { return OK; }
+KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgress&, int64_t*) { return OK; }
 std::string KOReaderDocumentId::calculate(const std::string&) { return "binary-id"; }
 std::string KOReaderDocumentId::calculateFromFilename(const std::string&) { return "filename-id"; }
 
