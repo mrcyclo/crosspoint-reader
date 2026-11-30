@@ -113,9 +113,9 @@ void syncEngine::syncOnSleep() {
     LOG_ERR("SYNC", "Sync on sleep: stopped before progress");
     return;
   }
-  // Never move the server backwards without the user: a further remote position waits for a manual sync.
-  const bool upload = remote.result == KOReaderSyncClient::NOT_FOUND ||
-                      (remote.result == KOReaderSyncClient::OK && progress.percentage >= remote.remote.percentage);
+  // Percentages from other readers count differently (pages, characters), so a further position can read lower here.
+  // Upload after every successful pull, as KOReader does, and let the server decide which position to keep.
+  const bool upload = remote.result == KOReaderSyncClient::NOT_FOUND || remote.result == KOReaderSyncClient::OK;
   if (!upload) {
     LOG_INF("SYNC", "Sync on sleep: progress not uploaded (result=%d remote=%.4f local=%.4f)", remote.result,
             remote.remote.percentage, progress.percentage);
