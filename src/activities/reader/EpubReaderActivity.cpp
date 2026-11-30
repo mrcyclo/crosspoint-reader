@@ -62,6 +62,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "sync/AutoSyncRecent.h"
+#include "sync/ReadTimes.h"
 #include "sync/SyncEngine.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
@@ -219,6 +220,7 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
 
   RECENT_BOOKS.updatePath(srcPath, dstPath, oldCachePath, cacheMoved ? newCachePath : oldCachePath);
   syncEngine::sleepBookMoved(srcPath, dstPath);
+  autosync::readTimesMoved(srcPath, dstPath);
   if (APP_STATE.openEpubPath == srcPath) {
     APP_STATE.openEpubPath = dstPath;
     APP_STATE.saveToFile();
@@ -1449,6 +1451,7 @@ bool syncOnOpenAllowed(const bool silentBoot, const std::string& bookPath) {
 void EpubReaderActivity::onExit() {
   ReaderActivity::onExit();
   autosync::noteReadingStopped(bookPath);
+  autosync::flushPageTurn();
 }
 
 bool EpubReaderActivity::autoOpenSyncExpected() const {
@@ -2220,7 +2223,9 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                  ? currentPageVisibleOffset
                  : section->getVisibleTextOffsetForPage(static_cast<uint16_t>(currentPage));
   }
-  return EpubReaderUtils::saveProgress(*epub, spineIndex, currentPage, pageCount, offset);
+  if (!EpubReaderUtils::saveProgress(*epub, spineIndex, currentPage, pageCount, offset)) return false;
+  autosync::notePositionSaved(bookPath, spineIndex, currentPage);
+  return true;
 }
 
 void EpubReaderActivity::rememberCurrentContentOffset() {

@@ -74,3 +74,35 @@ TEST(SkipMinutesTest, WindowUsesDefaultForUnknownValues) {
   EXPECT_EQ(skipWindowSeconds(10), 600u);
   EXPECT_EQ(skipWindowSeconds(7), DEFAULT_SKIP_MINUTES * 60u);
 }
+
+TEST(ProgressDecisionTest, NothingToDoWhenNeitherSideChanged) {
+  EXPECT_EQ(decideProgress({100, 100, 500}, 500), ProgressAction::None);
+}
+
+TEST(ProgressDecisionTest, PushesTurnsSinceTheLastSync) {
+  EXPECT_EQ(decideProgress({200, 100, 500}, 500), ProgressAction::Push);
+}
+
+TEST(ProgressDecisionTest, PushesWhenTheServerHasNoPosition) {
+  EXPECT_EQ(decideProgress({200, 0, 0}, 0), ProgressAction::Push);
+  EXPECT_EQ(decideProgress({0, 0, 0}, 0), ProgressAction::None);
+}
+
+TEST(ProgressDecisionTest, AppliesANewerServerPositionWithoutLocalTurns) {
+  EXPECT_EQ(decideProgress({100, 100, 500}, 600), ProgressAction::Apply);
+  EXPECT_EQ(decideProgress({0, 0, 0}, 600), ProgressAction::Apply);
+}
+
+TEST(ProgressDecisionTest, BothChangedTheLaterReadWins) {
+  EXPECT_EQ(decideProgress({700, 100, 500}, 600), ProgressAction::Push);
+  EXPECT_EQ(decideProgress({550, 100, 500}, 600), ProgressAction::Apply);
+}
+
+TEST(ProgressDecisionTest, OwnPushIsNotARemoteChange) {
+  // After a push the server's stamp for it is recorded, so the next pull returns the same stamp.
+  EXPECT_EQ(decideProgress({200, 200, 600}, 600), ProgressAction::None);
+}
+
+TEST(ProgressDecisionTest, AnEmptyServerAfterAResetKeepsTheDevicePosition) {
+  EXPECT_EQ(decideProgress({200, 200, 600}, 0), ProgressAction::None);
+}

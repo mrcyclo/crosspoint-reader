@@ -81,6 +81,6 @@ syncEngine::Pull syncEngine::pull(const std::string& bookPath, const bool smartS
   return pull;
 }
 
-KOReaderSyncClient::Error syncEngine::push(const KOReaderProgress& progress) {
-  return KOReaderSyncClient::updateProgress(progress);
+KOReaderSyncClient::Error syncEngine::push(const KOReaderProgress& progress, int64_t* serverTimestamp) {
+  return KOReaderSyncClient::updateProgress(progress, serverTimestamp);
 }

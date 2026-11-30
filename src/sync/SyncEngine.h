@@ -36,8 +36,8 @@ struct Pull {
 // C3 callers hold a FrameBufferLoan with rendering locked until this returns.
 Pull pull(const std::string& bookPath, bool smartSync);
 
-// Uploads the position the user or smart sync chose.
-KOReaderSyncClient::Error push(const KOReaderProgress& progress);
+// Uploads the position the user or smart sync chose. serverTimestamp: see updateProgress.
+KOReaderSyncClient::Error push(const KOReaderProgress& progress, int64_t* serverTimestamp = nullptr);
 
 // Builds the upload for a local position: the rich position and book metadata
 // are included when the server type and settings allow them. epub may be null;

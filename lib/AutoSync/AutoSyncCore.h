@@ -56,4 +56,20 @@ struct OpenContext {
 };
 bool shouldSyncOnOpen(const OpenContext& ctx);
 
+// The latest read wins. turnAt and syncedTurnAt are this device's epoch seconds: the last page turn,
+// and the turn the last sync covered. serverTs is the server's timestamp of the position that sync
+// pushed or applied. 0 means none.
+struct ReadTimes {
+  int64_t turnAt = 0;
+  int64_t syncedTurnAt = 0;
+  int64_t serverTs = 0;
+};
+
+enum class ProgressAction { None, Apply, Push };
+
+// remoteTs is the server's timestamp for its position, 0 when it has none. A position the server
+// received after this device's last sync and after its last page turn is applied; otherwise page
+// turns since the last sync are pushed. The two clocks are compared only when both sides changed.
+ProgressAction decideProgress(const ReadTimes& times, int64_t remoteTs);
+
 }  // namespace autosync
