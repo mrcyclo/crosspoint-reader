@@ -25,6 +25,7 @@
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
 #include "sync/AutoSyncWifi.h"
+#include "sync/ReadTimes.h"
 #include "sync/SyncEngine.h"
 #include "util/PluginEvents.h"
 #include "util/PluginHttp.h"
@@ -98,6 +99,7 @@ void KOReaderSyncActivity::saveProgressAndReturn(int spineIndex, int page) {
     requestUpdate(true);
     return;
   }
+  autosync::noteSynced(epubPath, remoteProgress.timestamp);
   returnToReader();
 }
 
@@ -264,7 +266,20 @@ void KOReaderSyncActivity::performSync() {
   LOG_DBG("KOSync", "Remote: result=%d doc=%s local=%.6f remote=%.6f xpath=%s", result, documentHash.c_str(),
           localProgress.percentage, remoteProgress.percentage, remoteProgress.progress.c_str());
 
+  // Sync On Open: the latest read wins, decided by time rather than by which position is further. A book
+  // with no read times yet is decided once by the smart comparison below, which records them.
+  const std::optional<autosync::ReadTimes> readTimes =
+      isAuto() ? autosync::loadReadTimes(epubPath) : std::optional<autosync::ReadTimes>();
+  std::optional<autosync::ProgressAction> autoAction;
+  if (readTimes) {
+    autoAction = autosync::decideProgress(*readTimes, result == KOReaderSyncClient::OK ? remoteProgress.timestamp : 0);
+  }
+
   if (result == KOReaderSyncClient::NOT_FOUND) {
+    if (autoAction && *autoAction != autosync::ProgressAction::Push) {
+      completeAlreadySynced();
+      return;
+    }
     if (smartSyncEnabled()) {
       LOG_DBG("KOSync", "Smart sync: no remote progress found for known document hashes; uploading local %.6f",
               localProgress.percentage);
@@ -340,6 +355,22 @@ void KOReaderSyncActivity::performSync() {
     }
   }
 
+  if (autoAction) {
+    LOG_DBG("KOSync", "Auto decision: %d (remote timestamp %lld)", static_cast<int>(*autoAction),
+            static_cast<long long>(remoteProgress.timestamp));
+    switch (*autoAction) {
+      case autosync::ProgressAction::Apply:
+        saveProgressAndReturn(remotePosition.spineIndex, remotePosition.pageNumber);
+        return;
+      case autosync::ProgressAction::Push:
+        performUpload();
+        return;
+      case autosync::ProgressAction::None:
+        completeAlreadySynced();
+        return;
+    }
+  }
+
   const ProgressComparison comparison =
       compareProgress(localPosition, localProgress.percentage, remotePosition, remoteProgress.percentage);
   if (smartSyncEnabled()) {
@@ -348,6 +379,7 @@ void KOReaderSyncActivity::performSync() {
             remoteProgress.progress.c_str(), remotePosition.spineIndex, remotePosition.pageNumber);
     switch (comparison) {
       case ProgressComparison::Synchronized:
+        autosync::noteSynced(epubPath, remoteProgress.timestamp);
         completeAlreadySynced();
         return;
       case ProgressComparison::LocalAhead:
@@ -397,10 +429,11 @@ void KOReaderSyncActivity::performUpload() {
   epub.reset();
 
   KOReaderSyncClient::Error result;
+  int64_t serverTs = 0;
   {
     // Restore power-save before esp_wifi_stop below; set_ps on a stopped radio fails.
     WifiPowerSaveGuard psGuard;
-    result = syncEngine::push(progress);
+    result = syncEngine::push(progress, &serverTs);
   }
 
   // Drop the radio while user reads the result; full teardown happens at silent reboot.
@@ -415,6 +448,7 @@ void KOReaderSyncActivity::performUpload() {
     requestUpdate();
     return;
   }
+  autosync::noteSynced(epubPath, serverTs);
 
   {
     RenderLock lock(*this);

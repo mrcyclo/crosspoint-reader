@@ -9,6 +9,7 @@
 #include <optional>
 #include <utility>
 
+#include "ReadTimes.h"
 #include "SyncEngine.h"
 
 namespace {
@@ -113,15 +114,20 @@ void syncEngine::syncOnSleep() {
     LOG_ERR("SYNC", "Sync on sleep: stopped before progress");
     return;
   }
-  // Percentages from other readers count differently (pages, characters), so a further position can read lower here.
-  // Upload after every successful pull, as KOReader does, and let the server decide which position to keep.
-  const bool upload = remote.result == KOReaderSyncClient::NOT_FOUND || remote.result == KOReaderSyncClient::OK;
-  if (!upload) {
-    LOG_INF("SYNC", "Sync on sleep: progress not uploaded (result=%d remote=%.4f local=%.4f)", remote.result,
-            remote.remote.percentage, progress.percentage);
+  // The latest read wins: upload only page turns made since the last sync, and only when the server
+  // has not received a later position meanwhile.
+  const bool pulled = remote.result == KOReaderSyncClient::NOT_FOUND || remote.result == KOReaderSyncClient::OK;
+  const autosync::ReadTimes times = autosync::loadReadTimes(book.path).value_or(autosync::ReadTimes{});
+  const int64_t remoteTs = remote.result == KOReaderSyncClient::OK ? remote.remote.timestamp : 0;
+  if (!pulled || autosync::decideProgress(times, remoteTs) != autosync::ProgressAction::Push) {
+    LOG_INF("SYNC", "Sync on sleep: progress not uploaded (result=%d turn=%lld synced=%lld remote=%lld)", remote.result,
+            static_cast<long long>(times.turnAt), static_cast<long long>(times.syncedTurnAt),
+            static_cast<long long>(remoteTs));
     return;
   }
   progress.document = remote.documentHash;
-  const KOReaderSyncClient::Error result = push(progress);
+  int64_t serverTs = 0;
+  const KOReaderSyncClient::Error result = push(progress, &serverTs);
+  if (result == KOReaderSyncClient::OK) autosync::noteSynced(book.path, serverTs);
   LOG_INF("SYNC", "Sync on sleep: progress upload result=%d", result);
 }
