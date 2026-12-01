@@ -7,8 +7,11 @@
 // comes back exactly as it was, regardless of the Restore Light on Wake
 // preference.
 
-void silentRestart();            // home screen
-void silentRestartToReader();    // currently-open EPUB (APP_STATE.openEpubPath)
+void silentRestart();          // home screen
+void silentRestartToReader();  // currently-open EPUB (APP_STATE.openEpubPath)
+// Same, keeping the popup already on screen (Sync On Open's status) instead of a Loading popup: the
+// framebuffer is white by then, and a Loading popup over it would fast-refresh the old screen into ghosts.
+void silentRestartToReaderBehindPopup();
 void silentRestartToSettings();  // settings screen
 // Reboot into the File Transfer > Join Network flow on a pristine heap, so the
 // WiFi + TLS working set has the contiguous RAM it needs on tight boards. A

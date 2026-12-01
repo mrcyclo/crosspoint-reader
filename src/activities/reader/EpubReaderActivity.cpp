@@ -269,6 +269,7 @@ EpubReaderActivity::~EpubReaderActivity() {
 }
 
 bool EpubReaderActivity::loadBook() {
+  loansAtLoad = renderer.frameBufferLoanCount();
   auto loadedEpub = makeUniqueNoThrow<Epub>(bookPath, "/.crosspoint");
   if (!loadedEpub) {
     LOG_ERR("ERS", "Failed to allocate EPUB object");
@@ -1482,6 +1483,14 @@ bool EpubReaderActivity::startAutoOpenSync() {
   // APP_STATE.openEpubPath.
   APP_STATE.openEpubPath = bookPath;
   APP_STATE.saveToFile();
+  {
+    // Like Indexing, the status popup sits over the screen the book was opened from, so it is drawn
+    // before launchKOReaderSync lends the framebuffer, which comes back white. After indexing it is
+    // white already: a half refresh then clears the old screen instead of ghosting it.
+    RenderLock lock;
+    if (renderer.frameBufferLoanCount() != loansAtLoad) renderer.promoteNextRefresh(HalDisplay::HALF_REFRESH);
+    GUI.drawPopup(renderer, tr(STR_AUTO_SYNCING));
+  }
   return launchKOReaderSync(KOReaderSyncActivity::Mode::AutoOpen);
 }
 

@@ -231,10 +231,12 @@ class EpubReaderActivity final : public ReaderActivity {
   bool startAutoOpenSync();
   // Same gates as startAutoOpenSync, without consuming its one-shot flags.
   bool autoOpenSyncExpected() const;
-  // Set at open when an automatic sync will follow: nothing is drawn until it starts (the session
-  // paints its own status), and the page renders normally when it is skipped.
+  // Set at open when an automatic sync will follow: nothing is drawn until it starts (startAutoOpenSync
+  // paints the status popup), and the page renders normally when it is skipped.
   bool autoOpenSyncPending = false;
   bool autoOpenSyncChecked = false;
+  // frameBufferLoanCount() when loadBook started: a later count means a loan whitened the framebuffer.
+  uint32_t loansAtLoad = 0;
   unsigned long confirmLongPressThreshold() const;
   void toggleAutoPageTurn(uint8_t selectedPageTurnOption);
   void loadCachedBookmarks();
