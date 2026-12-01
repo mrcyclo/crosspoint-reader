@@ -1445,10 +1445,17 @@ unsigned long EpubReaderActivity::confirmLongPressThreshold() const {
 }
 
 namespace {
+// A book whose cache was cleared (Sync Books re-downloaded it, for one) lost its position and opens at
+// the start, so the skip window must not keep the sync from bringing the position back.
+bool readRecentlyWithPosition(const std::string& bookPath) {
+  const uint32_t window = autosync::skipWindowSeconds(KOREADER_STORE.getSyncOnOpenSkipMinutes());
+  if (!autosync::bookReadRecently(bookPath, window)) return false;
+  return Storage.exists((Epub(bookPath, "/.crosspoint").getCachePath() + "/progress.bin").c_str());
+}
+
 bool syncOnOpenAllowed(const bool silentBoot, const std::string& bookPath) {
-  return autosync::shouldSyncOnOpen(
-      {KOREADER_STORE.getSyncOnOpen(), KOREADER_STORE.hasCredentials(), silentBoot,
-       autosync::bookReadRecently(bookPath, autosync::skipWindowSeconds(KOREADER_STORE.getSyncOnOpenSkipMinutes()))});
+  return autosync::shouldSyncOnOpen({KOREADER_STORE.getSyncOnOpen(), KOREADER_STORE.hasCredentials(), silentBoot,
+                                     readRecentlyWithPosition(bookPath)});
 }
 }  // namespace
 
