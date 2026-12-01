@@ -505,7 +505,11 @@ void KOReaderSyncActivity::onExit() {
   if (wifiActivated) {
     WiFi.disconnect(false);
     delay(30);
-    silentRestartToReader();
+    if (isAuto()) {
+      silentRestartToReaderBehindPopup();
+    } else {
+      silentRestartToReader();
+    }
   }
 }
 
@@ -683,24 +687,9 @@ void KOReaderSyncActivity::buildResultScreen(UiScreen& screen) {
   }
 }
 
-// One paint for the whole AutoOpen session: repainting the same line would only add e-ink refreshes.
-void KOReaderSyncActivity::renderAutoStatus() {
-  if (autoStatusDrawn) return;
-  autoStatusDrawn = true;
-
-  const Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int top = screen.y + screen.height / 2 - 40;
-  renderer.clearScreen();
-  UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_AUTO_SYNCING), true, EpdFontFamily::BOLD);
-  // The first paint after Home or the library: a fast refresh would leave their covers ghosted.
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
-}
-
 void KOReaderSyncActivity::render(RenderLock&&) {
-  if (isAuto()) {
-    renderAutoStatus();
-    return;
-  }
+  // The reader drew the AutoOpen status popup before lending the framebuffer; the panel keeps it.
+  if (isAuto()) return;
 
   renderer.clearScreen();
 
