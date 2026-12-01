@@ -7,11 +7,11 @@
 
 namespace autosync {
 
-// Per-book ReadTimes on the SD card; nullopt when the book has no readable record yet.
+// Per-book ReadTimes, kept in the book's cache next to progress.bin: both describe the position on this
+// device, so a cleared cache (a re-downloaded book, Clear Reading Cache) drops them together and a book
+// moved with its cache keeps them. The reader's Delete Cache keeps the position but not this record;
+// the next sync then decides once by the smart comparison. nullopt when the book has no readable record.
 std::optional<ReadTimes> loadReadTimes(const std::string& bookPath);
-
-// Keeps the record with a book that moved, as the reader does for finished books.
-void readTimesMoved(const std::string& from, const std::string& to);
 
 // The reader reports every saved position. The first one in a reading session is where the book
 // opened; any later change is a page turn, stamped with the trusted clock (none without one) and

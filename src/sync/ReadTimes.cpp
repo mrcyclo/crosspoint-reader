@@ -1,18 +1,15 @@
 #include "ReadTimes.h"
 
-#include <Fnv1a.h>
+#include <Epub.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <TrustedTime.h>
 
 #include <algorithm>
-#include <cinttypes>
-#include <cstdio>
 
 namespace autosync {
 namespace {
 
-constexpr const char* DIR = "/.crosspoint/read-times";
 constexpr uint32_t MAGIC = 0x52544D31;  // "RTM1"
 
 struct Record {
@@ -30,14 +27,14 @@ struct Session {
 };
 Session session;
 
-std::string recordPath(const std::string& bookPath) {
-  char name[16];
-  snprintf(name, sizeof(name), "/%08" PRIx32 ".bin", fnv1a::hash(bookPath.data(), bookPath.size()));
-  return std::string(DIR) + name;
-}
+std::string cacheDir(const std::string& bookPath) { return Epub(bookPath, "/.crosspoint").getCachePath(); }
+
+std::string recordPath(const std::string& bookPath) { return cacheDir(bookPath) + "/read-times.bin"; }
 
 void saveReadTimes(const std::string& bookPath, const ReadTimes& times) {
-  if (!Storage.ensureDirectoryExists(DIR)) return;
+  // A cleared cache took the position with it; recreating the folder for this record alone would
+  // hide that from the next sync.
+  if (!Storage.exists(cacheDir(bookPath).c_str())) return;
   const Record record{MAGIC, 0, times};
   HalFile file;
   if (!Storage.openFileForWrite("SYNC", recordPath(bookPath), file)) return;
@@ -59,17 +56,6 @@ std::optional<ReadTimes> loadReadTimes(const std::string& bookPath) {
   file.close();
   if (!complete || record.magic != MAGIC) return std::nullopt;
   return record.times;
-}
-
-void readTimesMoved(const std::string& from, const std::string& to) {
-  if (session.bookPath == from) session.bookPath = to;
-  const std::string oldPath = recordPath(from);
-  const std::string newPath = recordPath(to);
-  if (!Storage.exists(oldPath.c_str())) return;
-  if (Storage.exists(newPath.c_str())) Storage.remove(newPath.c_str());
-  if (!Storage.rename(oldPath.c_str(), newPath.c_str())) {
-    LOG_ERR("SYNC", "Could not move read times %s -> %s", from.c_str(), to.c_str());
-  }
 }
 
 void notePositionSaved(const std::string& bookPath, const int spineIndex, const int pageNumber) {
