@@ -31,6 +31,7 @@
 #include "components/icons/opdsIcons.h"
 #include "network/HttpDownloader.h"
 #include "network/LcpDevice.h"
+#include "sync/SyncBooksState.h"
 #include "util/BookCacheUtils.h"
 #include "util/OpdsFeedError.h"
 #include "util/OpdsFilename.h"
@@ -597,6 +598,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book) {
     }
   }
   if (result == HttpDownloader::OK && !verifyAndRegisterEpub(filename)) return;
+  if (result == HttpDownloader::OK) autosync::rememberDownloadedBook(server, book.id, filename);
   finishDownload(result);
 }
 

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "SilentRestart.h"
@@ -21,6 +22,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
+#include "sync/SyncBooksState.h"
 #include "util/BookCacheUtils.h"
 #include "util/OpdsFeedError.h"
 #include "util/OpdsFilename.h"
@@ -29,11 +31,7 @@
 namespace {
 
 constexpr int MAX_FEED_PAGES = 50;
-constexpr size_t MAX_STATE_BYTES = 64 * 1024;
 constexpr int MAX_MESSAGE_LINES = 2;
-
-// The state TSV has no escaping, so a tab or newline in any field would split the row.
-bool tsvSafe(const std::string& value) { return value.find_first_of("\t\n\r") == std::string::npos; }
 
 bool isEpubFile(const std::string& path) {
   uint8_t magic[4] = {0};
@@ -147,7 +145,13 @@ void LibrarySyncActivity::loop() {
       requestUpdate();
       return;
     }
-    planJobs();
+    if (!planJobs()) {
+      RenderLock lock(*this);
+      feedError = StrId::STR_SYNC_FAILED_MSG;
+      state = State::Failed;
+      requestUpdate();
+      return;
+    }
     RenderLock lock(*this);
     state = State::Downloading;
     return;
@@ -198,30 +202,37 @@ bool LibrarySyncActivity::fetchFeed() {
     }
     url = parser.nextHref().empty() ? std::string() : autosync::resolveHref(url, parser.nextHref());
   }
-  if (!url.empty()) {
+  feedComplete = url.empty();
+  if (!feedComplete) {
     LOG_ERR("SYNC", "Feed paging stopped after %d pages", MAX_FEED_PAGES);
   }
   LOG_INF("SYNC", "Feed has %u books", static_cast<unsigned>(entries.size()));
   return true;
 }
 
-void LibrarySyncActivity::planJobs() {
-  std::string text;
-  if (Storage.exists(autosync::SYNC_STATE_FILE) &&
-      Storage.readFileToString("SYNC", autosync::SYNC_STATE_FILE, MAX_STATE_BYTES, text)) {
-    synced = autosync::parseSyncState(text);
+bool LibrarySyncActivity::planJobs() {
+  std::optional<std::vector<autosync::SyncedBook>> loaded = autosync::loadSyncState();
+  if (!loaded) {
+    // Planning from an empty state would rewrite the file without the books it lists.
+    LOG_ERR("SYNC", "Unreadable %s", autosync::SYNC_STATE_FILE);
+    return false;
   }
+  synced = std::move(*loaded);
+  // A server-named download is named by the response, so its path cannot be worked out from the
+  // feed: a tracked one stays where it was recorded.
+  const bool serverNamed =
+      static_cast<OpdsFilenameFormat>(SETTINGS.opdsFilenameFormat) == OpdsFilenameFormat::ServerFilename;
 
   bool stateChanged = false;
   for (size_t i = 0; i < entries.size(); ++i) {
     const auto& entry = entries[i];
-    const std::string dest = opdsDownloadPath(entry.author, entry.title);
-    if (!tsvSafe(entry.id) || !tsvSafe(entry.updated) || !tsvSafe(dest)) {
+    const autosync::SyncedBook* previous = findSynced(entry.id);
+    const std::string dest = serverNamed && previous ? previous->path : opdsDownloadPath(entry.author, entry.title);
+    if (!autosync::tsvSafe(entry.id) || !autosync::tsvSafe(entry.updated) || !autosync::tsvSafe(dest)) {
       LOG_ERR("SYNC", "Unstorable entry skipped: %s", entry.id.c_str());
       ++failed;
       continue;
     }
-    const autosync::SyncedBook* previous = findSynced(entry.id);
     const std::optional<size_t> destSize = fileSize(dest);
     const bool previousExists = previous && Storage.exists(previous->path.c_str());
     const autosync::BookAction action = autosync::planBook(entry, previous, dest, destSize, previousExists);
@@ -242,10 +253,14 @@ void LibrarySyncActivity::planJobs() {
         break;
     }
   }
+  if (feedComplete && autosync::dropUnlistedUndated(synced, entries)) {
+    stateChanged = true;
+  }
   if (stateChanged) {
     writeState();
   }
   LOG_INF("SYNC", "%u to download", static_cast<unsigned>(jobs.size()));
+  return true;
 }
 
 void LibrarySyncActivity::runNextJob() {
@@ -335,21 +350,7 @@ void LibrarySyncActivity::forgetBook(const std::string& id) {
   }
 }
 
-void LibrarySyncActivity::writeState() const {
-  const std::string tmp = std::string(autosync::SYNC_STATE_FILE) + ".tmp";
-  const std::string text = autosync::serializeSyncState(synced);
-  HalFile file;
-  if (!Storage.openFileForWrite("SYNC", tmp.c_str(), file)) {
-    LOG_ERR("SYNC", "Cannot write %s", tmp.c_str());
-    return;
-  }
-  const bool written = file.write(reinterpret_cast<const uint8_t*>(text.data()), text.size()) == text.size();
-  file.close();
-  if (!written || !Storage.replaceFile(tmp.c_str(), autosync::SYNC_STATE_FILE)) {
-    LOG_ERR("SYNC", "Cannot replace %s", autosync::SYNC_STATE_FILE);
-    Storage.remove(tmp.c_str());
-  }
-}
+void LibrarySyncActivity::writeState() const { autosync::saveSyncState(synced); }
 
 // refreshInput: called from inside a blocking transfer, where the activity loop cannot update input.
 void LibrarySyncActivity::pollCancel(const bool refreshInput) {

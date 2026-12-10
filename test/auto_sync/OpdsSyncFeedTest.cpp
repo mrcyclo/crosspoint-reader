@@ -162,3 +162,47 @@ TEST(PlanBookTest, UnchangedSkips) {
   const SyncedBook prev{"id", "u1", "/a.epub"};
   EXPECT_EQ(planBook(e, &prev, "/a.epub", 100, true), BookAction::Skip);
 }
+
+TEST(PlanBookTest, BrowserRecordedSameSizeAdopts) {
+  FeedEntry e;
+  e.updated = "u1";
+  e.length = 100;
+  const SyncedBook prev{"id", "", "/server-name.epub"};
+  EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Adopt);
+}
+
+TEST(PlanBookTest, BrowserRecordedUnknownLengthAdopts) {
+  FeedEntry e;
+  e.updated = "u1";
+  const SyncedBook prev{"id", "", "/server-name.epub"};
+  EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Adopt);
+}
+
+TEST(PlanBookTest, BrowserRecordedDifferentSizeRedownloads) {
+  FeedEntry e;
+  e.updated = "u1";
+  e.length = 120;
+  const SyncedBook prev{"id", "", "/server-name.epub"};
+  EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Redownload);
+}
+
+TEST(TsvSafeTest, RejectsSeparators) {
+  EXPECT_TRUE(tsvSafe("/Books/a b.epub"));
+  EXPECT_FALSE(tsvSafe("a\tb"));
+  EXPECT_FALSE(tsvSafe("a\nb"));
+}
+
+TEST(DropUnlistedUndatedTest, DropsOnlyUndatedRowsTheFeedDoesNotList) {
+  std::vector<SyncedBook> books{
+      {"listed", "", "/a.epub"},
+      {"unlisted", "", "/b.epub"},
+      {"dated", "u1", "/c.epub"},
+  };
+  FeedEntry e;
+  e.id = "listed";
+  EXPECT_TRUE(dropUnlistedUndated(books, {e}));
+  ASSERT_EQ(books.size(), 2u);
+  EXPECT_EQ(books[0].id, "listed");
+  EXPECT_EQ(books[1].id, "dated");
+  EXPECT_FALSE(dropUnlistedUndated(books, {e}));
+}

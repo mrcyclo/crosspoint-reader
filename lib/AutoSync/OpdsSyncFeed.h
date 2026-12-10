@@ -43,18 +43,26 @@ class OpdsSyncFeedParser {
 };
 
 std::string resolveHref(const std::string& baseUrl, const std::string& href);
+std::string trim(const std::string& s);
 
 struct SyncedBook {
   std::string id, updated, path;
 };
 
+// The state TSV has no escaping, so a tab or newline in any field would split the row.
+inline bool tsvSafe(const std::string& value) { return value.find_first_of("\t\n\r") == std::string::npos; }
+
 std::vector<SyncedBook> parseSyncState(const std::string& text);
 std::string serializeSyncState(const std::vector<SyncedBook>& books);
+
+// Drops rows the OPDS browser recorded (no date yet) for books a complete feed does not list: Sync Books
+// never updates those, and nothing else would remove them. True when a row was dropped.
+bool dropUnlistedUndated(std::vector<SyncedBook>& books, const std::vector<FeedEntry>& feed);
 constexpr const char* SYNC_STATE_FILE = "/.crosspoint/opds-sync.tsv";
 
 // Only books already on the card are kept up to date; new ones are never downloaded.
-// Adopt records an untracked copy whose size matches the feed; Forget drops a tracked
-// book the user deleted from the card.
+// Adopt records an untracked copy whose size matches the feed, or dates a row the OPDS
+// browser recorded with no date; Forget drops a tracked book the user deleted from the card.
 enum class BookAction { Skip, Adopt, Forget, Redownload, MoveAndRedownload };
 BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const std::string& destPath,
                     std::optional<size_t> destSize, bool previousExists);
