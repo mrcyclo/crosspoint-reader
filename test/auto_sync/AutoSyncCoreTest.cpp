@@ -16,7 +16,7 @@ TEST(DeadlineTest, WrapSafe) {
   EXPECT_TRUE(d.expired(0x00003000u));
 }
 
-TEST(DeadlineTest, RemainingIsZeroWhenExpired) {
+TEST(DeadlineTest, RemainingCountsDownToZero) {
   Deadline d(1000, 15000);
   EXPECT_EQ(d.remaining(1000), 15000u);
   EXPECT_EQ(d.remaining(11000), 5000u);
@@ -110,4 +110,24 @@ TEST(ProgressDecisionTest, OwnPushIsNotARemoteChange) {
 
 TEST(ProgressDecisionTest, AnEmptyServerAfterAResetKeepsTheDevicePosition) {
   EXPECT_EQ(decideProgress({200, 200, 600}, 0), ProgressAction::None);
+}
+
+TEST(ReadTimesTest, PageTurnTakesTheNewStamp) {
+  const ReadTimes t = withPageTurn({100, 100, 500}, 200);
+  EXPECT_EQ(t.turnAt, 200);
+  EXPECT_EQ(t.syncedTurnAt, 100);
+  EXPECT_EQ(t.serverTs, 500);
+}
+
+TEST(ReadTimesTest, PageTurnBehindALaggingClockStillCounts) {
+  const ReadTimes t = withPageTurn({300, 300, 500}, 250);
+  EXPECT_EQ(t.turnAt, 301);
+  EXPECT_EQ(decideProgress(t, 500), ProgressAction::Push);
+}
+
+TEST(ReadTimesTest, SyncCoversTurnsAndKeepsAKnownStamp) {
+  const ReadTimes synced = withSync({300, 100, 500}, 600);
+  EXPECT_EQ(synced.syncedTurnAt, 300);
+  EXPECT_EQ(synced.serverTs, 600);
+  EXPECT_EQ(withSync({300, 100, 500}, 0).serverTs, 500);
 }

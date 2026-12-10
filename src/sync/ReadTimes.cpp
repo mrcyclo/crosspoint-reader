@@ -5,8 +5,6 @@
 #include <Logging.h>
 #include <TrustedTime.h>
 
-#include <algorithm>
-
 namespace autosync {
 namespace {
 
@@ -74,17 +72,11 @@ void flushPageTurn() {
   const Session ended = session;
   session = Session{};
   if (ended.turnAt == 0) return;
-  ReadTimes times = loadReadTimes(ended.bookPath).value_or(ReadTimes{});
-  // A clock restored behind an earlier stamp after power loss must still count this session's turns.
-  times.turnAt = std::max(ended.turnAt, times.turnAt + 1);
-  saveReadTimes(ended.bookPath, times);
+  saveReadTimes(ended.bookPath, withPageTurn(loadReadTimes(ended.bookPath).value_or(ReadTimes{}), ended.turnAt));
 }
 
 void noteSynced(const std::string& bookPath, const int64_t serverTs) {
-  ReadTimes times = loadReadTimes(bookPath).value_or(ReadTimes{});
-  times.syncedTurnAt = times.turnAt;
-  if (serverTs > 0) times.serverTs = serverTs;
-  saveReadTimes(bookPath, times);
+  saveReadTimes(bookPath, withSync(loadReadTimes(bookPath).value_or(ReadTimes{}), serverTs));
 }
 
 }  // namespace autosync
