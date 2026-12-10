@@ -138,17 +138,13 @@ void LibrarySyncActivity::loop() {
 
   if (state == State::Loading) {
     requestUpdateAndWait();
-    if (!fetchFeed()) {
-      RenderLock lock(*this);
-      state = State::Failed;
-      requestUpdate();
+    StrId error = StrId::STR_FETCH_FEED_FAILED;
+    if (!fetchFeed(error)) {
+      fail(error);
       return;
     }
     if (!planJobs()) {
-      RenderLock lock(*this);
-      feedError = StrId::STR_SYNC_FAILED_MSG;
-      state = State::Failed;
-      requestUpdate();
+      fail(StrId::STR_SYNC_FAILED_MSG);
       return;
     }
     RenderLock lock(*this);
@@ -174,7 +170,7 @@ void LibrarySyncActivity::loop() {
   }
 }
 
-bool LibrarySyncActivity::fetchFeed() {
+bool LibrarySyncActivity::fetchFeed(StrId& error) {
   const OpdsServer& server = OPDS_STORE.getServers().front();
   std::string url = UrlUtils::ensureProtocol(server.url);
   for (int page = 0; page < MAX_FEED_PAGES && !url.empty(); ++page) {
@@ -191,7 +187,7 @@ bool LibrarySyncActivity::fetchFeed() {
     if (!fetched || !parseOk || !parser.finish()) {
       LOG_ERR("SYNC", "Feed page %d failed (HTTP %d): %s", page + 1, HttpDownloader::lastStatus(), url.c_str());
       const bool httpFailed = !fetched && parseOk;
-      feedError = httpFailed ? feedFailureMessage() : StrId::STR_PARSE_FEED_FAILED;
+      error = httpFailed ? feedFailureMessage() : StrId::STR_PARSE_FEED_FAILED;
       return false;
     }
     for (const auto& entry : parser.entries()) {
@@ -343,6 +339,13 @@ void LibrarySyncActivity::pollCancel(const bool refreshInput) {
   }
 }
 
+void LibrarySyncActivity::fail(const StrId message) {
+  RenderLock lock(*this);
+  failureMessage = message;
+  state = State::Failed;
+  requestUpdate();
+}
+
 void LibrarySyncActivity::finishSync() {
   const char* suffix = cancelRequested ? " (cancelled)" : "";
   LOG_INF("SYNC", "Done: %d updated, %d failed%s", updated, failed, suffix);
@@ -386,7 +389,7 @@ void LibrarySyncActivity::render(RenderLock&&) {
     }
     case State::Failed:
       renderer.drawCenteredText(UI_12_FONT_ID, midY - 20, tr(STR_ERROR_MSG), true, EpdFontFamily::BOLD);
-      drawMessage(renderer, midY + 10, UI_10_FONT_ID, I18N.get(feedError), EpdFontFamily::REGULAR);
+      drawMessage(renderer, midY + 10, UI_10_FONT_ID, I18N.get(failureMessage), EpdFontFamily::REGULAR);
       break;
     case State::Done:
       snprintf(line, sizeof(line), tr(STR_SYNC_BOOKS_SUMMARY), updated, failed);
