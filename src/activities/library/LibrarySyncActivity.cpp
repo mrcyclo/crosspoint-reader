@@ -11,7 +11,6 @@
 #include <OpdsTransport.h>
 #include <WiFi.h>
 
-#include <algorithm>
 #include <cstdio>
 
 #include "CrossPointSettings.h"
@@ -226,7 +225,7 @@ bool LibrarySyncActivity::planJobs() {
   bool stateChanged = false;
   for (size_t i = 0; i < entries.size(); ++i) {
     const auto& entry = entries[i];
-    const autosync::SyncedBook* previous = findSynced(entry.id);
+    const autosync::SyncedBook* previous = autosync::findSyncedBook(synced, entry.id);
     const std::string dest = serverNamed && previous ? previous->path : opdsDownloadPath(entry.author, entry.title);
     if (!autosync::tsvSafe(entry.id) || !autosync::tsvSafe(entry.updated) || !autosync::tsvSafe(dest)) {
       LOG_ERR("SYNC", "Unstorable entry skipped: %s", entry.id.c_str());
@@ -240,11 +239,11 @@ bool LibrarySyncActivity::planJobs() {
       case autosync::BookAction::Skip:
         break;
       case autosync::BookAction::Adopt:
-        recordBook(entry, dest);
+        autosync::upsertSyncedBook(synced, entry.id, entry.updated, dest);
         stateChanged = true;
         break;
       case autosync::BookAction::Forget:
-        forgetBook(entry.id);
+        autosync::forgetSyncedBook(synced, entry.id);
         stateChanged = true;
         break;
       case autosync::BookAction::Redownload:
@@ -257,7 +256,7 @@ bool LibrarySyncActivity::planJobs() {
     stateChanged = true;
   }
   if (stateChanged) {
-    writeState();
+    autosync::saveSyncState(synced);
   }
   LOG_INF("SYNC", "%u to download", static_cast<unsigned>(jobs.size()));
   return true;
@@ -285,8 +284,8 @@ void LibrarySyncActivity::runNextJob() {
     LOG_ERR("SYNC", "Could not remove old copy %s", job.previousPath.c_str());
   }
   ++updated;
-  recordBook(entry, job.dest);
-  writeState();
+  autosync::upsertSyncedBook(synced, entry.id, entry.updated, job.dest);
+  autosync::saveSyncState(synced);
 }
 
 // Stages into "<dest>.sync" so a failed or non-EPUB answer never replaces the copy on the card.
@@ -328,29 +327,6 @@ bool LibrarySyncActivity::downloadBook(const Job& job) {
   clearBookCache(job.dest);
   return true;
 }
-
-autosync::SyncedBook* LibrarySyncActivity::findSynced(const std::string& id) {
-  const auto it = std::find_if(synced.begin(), synced.end(), [&](const autosync::SyncedBook& b) { return b.id == id; });
-  return it == synced.end() ? nullptr : &*it;
-}
-
-void LibrarySyncActivity::recordBook(const autosync::FeedEntry& entry, const std::string& path) {
-  if (auto* book = findSynced(entry.id)) {
-    book->updated = entry.updated;
-    book->path = path;
-    return;
-  }
-  synced.push_back({entry.id, entry.updated, path});
-}
-
-void LibrarySyncActivity::forgetBook(const std::string& id) {
-  const auto it = std::find_if(synced.begin(), synced.end(), [&](const autosync::SyncedBook& b) { return b.id == id; });
-  if (it != synced.end()) {
-    synced.erase(it);
-  }
-}
-
-void LibrarySyncActivity::writeState() const { autosync::saveSyncState(synced); }
 
 // refreshInput: called from inside a blocking transfer, where the activity loop cannot update input.
 void LibrarySyncActivity::pollCancel(const bool refreshInput) {

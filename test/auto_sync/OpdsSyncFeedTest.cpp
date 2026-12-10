@@ -206,3 +206,22 @@ TEST(DropUnlistedUndatedTest, DropsOnlyUndatedRowsTheFeedDoesNotList) {
   EXPECT_EQ(books[1].id, "dated");
   EXPECT_FALSE(dropUnlistedUndated(books, {e}));
 }
+
+TEST(SyncedBookTest, UpsertAddsThenReplaces) {
+  std::vector<SyncedBook> books;
+  upsertSyncedBook(books, "id", "", "/a.epub");
+  upsertSyncedBook(books, "id", "u1", "/b.epub");
+  ASSERT_EQ(books.size(), 1u);
+  EXPECT_EQ(books[0].updated, "u1");
+  EXPECT_EQ(books[0].path, "/b.epub");
+  EXPECT_EQ(findSyncedBook(books, "id"), &books[0]);
+  EXPECT_EQ(findSyncedBook(books, "other"), nullptr);
+}
+
+TEST(SyncedBookTest, ForgetRemovesOnlyThatBook) {
+  std::vector<SyncedBook> books{{"a", "u", "/a.epub"}, {"b", "u", "/b.epub"}};
+  forgetSyncedBook(books, "a");
+  forgetSyncedBook(books, "missing");
+  ASSERT_EQ(books.size(), 1u);
+  EXPECT_EQ(books[0].id, "b");
+}

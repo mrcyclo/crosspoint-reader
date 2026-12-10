@@ -58,10 +58,6 @@ class LibrarySyncActivity final : public Activity {
   bool planJobs();
   void runNextJob();
   bool downloadBook(const Job& job);
-  autosync::SyncedBook* findSynced(const std::string& id);
-  void recordBook(const autosync::FeedEntry& entry, const std::string& path);
-  void forgetBook(const std::string& id);
-  void writeState() const;
   void pollCancel(bool refreshInput);
   void finishSync();
 };
