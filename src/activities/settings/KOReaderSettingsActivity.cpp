@@ -214,7 +214,7 @@ void KOReaderSettingsActivity::buildScreen(UiScreen& screen) {
     } else if (i == IDX_SEND_METADATA || i == IDX_SYNC_CLIPPINGS || i == IDX_SYNC_ON_OPEN || i == IDX_SYNC_ON_SLEEP) {
       rowValues_[i].clear();
     } else if (i == IDX_SYNC_ON_OPEN_SKIP) {
-      const unsigned minutes = autosync::skipWindowSeconds(KOREADER_STORE.getSyncOnOpenSkipMinutes()) / 60;
+      const unsigned minutes = autosync::skipMinutes(KOREADER_STORE.getSyncOnOpenSkipMinutes());
       if (minutes == 0) {
         rowValues_[i] = tr(STR_IMMEDIATELY);
       } else {

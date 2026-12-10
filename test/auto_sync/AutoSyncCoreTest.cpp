@@ -69,6 +69,11 @@ TEST(SkipMinutesTest, OnlyListedValuesAreChoices) {
   EXPECT_TRUE(isSkipMinutesChoice(DEFAULT_SKIP_MINUTES));
 }
 
+TEST(SkipMinutesTest, UnknownValuesUseTheDefault) {
+  EXPECT_EQ(skipMinutes(10), 10);
+  EXPECT_EQ(skipMinutes(7), DEFAULT_SKIP_MINUTES);
+}
+
 TEST(SkipMinutesTest, WindowUsesDefaultForUnknownValues) {
   EXPECT_EQ(skipWindowSeconds(0), 0u);
   EXPECT_EQ(skipWindowSeconds(10), 600u);
