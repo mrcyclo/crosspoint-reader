@@ -38,6 +38,13 @@ void expectSampleEntry(const OpdsSyncFeedParser& p) {
   EXPECT_EQ(e.length, 428448u);
 }
 
+FeedEntry entryWith(const char* updated, const size_t length = 0) {
+  FeedEntry e;
+  e.updated = updated;
+  e.length = length;
+  return e;
+}
+
 }  // namespace
 
 TEST(OpdsSyncFeedTest, ParsesSampleFeed) {
@@ -92,6 +99,9 @@ TEST(ResolveHrefTest, Variants) {
   EXPECT_EQ(resolveHref(base, "/api/opds?page=2"), "http://h/api/opds?page=2");
   EXPECT_EQ(resolveHref(base, "http://x/y"), "http://x/y");
   EXPECT_EQ(resolveHref(base, "books/1/file"), "http://h/api/books/1/file");
+  EXPECT_EQ(resolveHref("http://h/api/opds?page=2", "books/1"), "http://h/api/books/1");
+  EXPECT_EQ(resolveHref("http://h", "x"), "http://h/x");
+  EXPECT_EQ(resolveHref("h/api/opds", "x"), "x");
 }
 
 TEST(SyncStateTest, RoundTrip) {
@@ -109,79 +119,63 @@ TEST(SyncStateTest, RoundTrip) {
 }
 
 TEST(PlanBookTest, NoPreviousAndMissingSkips) {
-  FeedEntry e;
-  e.updated = "u1";
-  e.length = 100;
+  const FeedEntry e = entryWith("u1", 100);
   EXPECT_EQ(planBook(e, nullptr, "/a.epub", std::nullopt, false), BookAction::Skip);
 }
 
 TEST(PlanBookTest, NoPreviousAndSameSizeAdopts) {
-  FeedEntry e;
-  e.updated = "u1";
-  e.length = 100;
+  const FeedEntry e = entryWith("u1", 100);
   EXPECT_EQ(planBook(e, nullptr, "/a.epub", 100, false), BookAction::Adopt);
 }
 
 TEST(PlanBookTest, NoPreviousAndDifferentSizeRedownloads) {
-  FeedEntry e;
-  e.updated = "u1";
-  e.length = 100;
+  const FeedEntry e = entryWith("u1", 100);
   EXPECT_EQ(planBook(e, nullptr, "/a.epub", 99, false), BookAction::Redownload);
 }
 
 TEST(PlanBookTest, NoPreviousAndUnknownLengthRedownloads) {
-  FeedEntry e;
-  e.updated = "u1";
+  const FeedEntry e = entryWith("u1");
   EXPECT_EQ(planBook(e, nullptr, "/a.epub", 100, false), BookAction::Redownload);
 }
 
 TEST(PlanBookTest, PreviousFileDeletedForgets) {
-  FeedEntry e;
-  e.updated = "u2";
+  const FeedEntry e = entryWith("u2");
   const SyncedBook prev{"id", "u1", "/a.epub"};
   EXPECT_EQ(planBook(e, &prev, "/a.epub", std::nullopt, false), BookAction::Forget);
 }
 
 TEST(PlanBookTest, PathChangedMovesAndRedownloads) {
-  FeedEntry e;
-  e.updated = "u1";
+  const FeedEntry e = entryWith("u1");
   const SyncedBook prev{"id", "u1", "/old.epub"};
   EXPECT_EQ(planBook(e, &prev, "/a.epub", std::nullopt, true), BookAction::MoveAndRedownload);
 }
 
 TEST(PlanBookTest, UpdatedChangedRedownloads) {
-  FeedEntry e;
-  e.updated = "u2";
+  const FeedEntry e = entryWith("u2");
   const SyncedBook prev{"id", "u1", "/a.epub"};
   EXPECT_EQ(planBook(e, &prev, "/a.epub", 100, true), BookAction::Redownload);
 }
 
 TEST(PlanBookTest, UnchangedSkips) {
-  FeedEntry e;
-  e.updated = "u1";
+  const FeedEntry e = entryWith("u1");
   const SyncedBook prev{"id", "u1", "/a.epub"};
   EXPECT_EQ(planBook(e, &prev, "/a.epub", 100, true), BookAction::Skip);
 }
 
 TEST(PlanBookTest, BrowserRecordedSameSizeAdopts) {
-  FeedEntry e;
-  e.updated = "u1";
-  e.length = 100;
+  const FeedEntry e = entryWith("u1", 100);
   const SyncedBook prev{"id", "", "/server-name.epub"};
   EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Adopt);
 }
 
 TEST(PlanBookTest, BrowserRecordedUnknownLengthAdopts) {
-  FeedEntry e;
-  e.updated = "u1";
+  const FeedEntry e = entryWith("u1");
   const SyncedBook prev{"id", "", "/server-name.epub"};
   EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Adopt);
 }
 
 TEST(PlanBookTest, BrowserRecordedDifferentSizeRedownloads) {
-  FeedEntry e;
-  e.updated = "u1";
-  e.length = 120;
+  const FeedEntry e = entryWith("u1", 120);
   const SyncedBook prev{"id", "", "/server-name.epub"};
   EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Redownload);
 }
@@ -190,6 +184,7 @@ TEST(TsvSafeTest, RejectsSeparators) {
   EXPECT_TRUE(tsvSafe("/Books/a b.epub"));
   EXPECT_FALSE(tsvSafe("a\tb"));
   EXPECT_FALSE(tsvSafe("a\nb"));
+  EXPECT_FALSE(tsvSafe("a\rb"));
 }
 
 TEST(DropUnlistedUndatedTest, DropsOnlyUndatedRowsTheFeedDoesNotList) {
@@ -224,4 +219,30 @@ TEST(SyncedBookTest, ForgetRemovesOnlyThatBook) {
   forgetSyncedBook(books, "missing");
   ASSERT_EQ(books.size(), 1u);
   EXPECT_EQ(books[0].id, "b");
+}
+
+TEST(SyncStateTest, SkipsMalformedRows) {
+  const auto books =
+      parseSyncState("no-tabs\nid\tonly-one\n\tu\t/p.epub\nid\tu\t\nok\tu\t/ok.epub\r\nlast\tu\t/last.epub");
+  ASSERT_EQ(books.size(), 2u);
+  EXPECT_EQ(books[0].id, "ok");
+  EXPECT_EQ(books[0].path, "/ok.epub");
+  EXPECT_EQ(books[1].id, "last");
+}
+
+TEST(OpdsSyncFeedTest, TrimsEntryText) {
+  const std::string xml = R"(<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+    <id>
+      urn:x:1
+    </id>
+    <title> Padded </title>
+    <updated> u1 </updated>
+    <link rel="http://opds-spec.org/acquisition" href="/b.epub" type="application/epub+zip"/>
+  </entry></feed>)";
+  OpdsSyncFeedParser p;
+  ASSERT_TRUE(p.feed(xml.data(), xml.size()) && p.finish());
+  ASSERT_EQ(p.entries().size(), 1u);
+  EXPECT_EQ(p.entries()[0].id, "urn:x:1");
+  EXPECT_EQ(p.entries()[0].title, "Padded");
+  EXPECT_EQ(p.entries()[0].updated, "u1");
 }
