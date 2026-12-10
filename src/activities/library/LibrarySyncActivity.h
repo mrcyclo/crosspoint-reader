@@ -40,6 +40,7 @@ class LibrarySyncActivity final : public Activity {
   State state = State::Loading;
   bool tearDownWifiOnExit = false;
   bool cancelRequested = false;
+  bool feedComplete = false;  // the feed walk reached its last page
   StrId feedError = StrId::STR_FETCH_FEED_FAILED;
 
   std::vector<autosync::FeedEntry> entries;
@@ -53,7 +54,8 @@ class LibrarySyncActivity final : public Activity {
   void launchWifiSelection();
   void startSync();
   bool fetchFeed();
-  void planJobs();
+  // False when the state file exists but cannot be read.
+  bool planJobs();
   void runNextJob();
   bool downloadBook(const Job& job);
   autosync::SyncedBook* findSynced(const std::string& id);
