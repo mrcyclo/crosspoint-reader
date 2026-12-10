@@ -13,8 +13,8 @@
 // Entries are matched by id against SYNC_STATE_FILE; a changed `updated`
 // re-downloads, and a changed destination path (renamed title or author)
 // downloads to the new path and removes the old file. See autosync::planBook.
-// Finishes with SyncBooksResult{changed}; when it brought Wi-Fi up it exits
-// through silentRestart() instead.
+// A changed book marks the library index dirty. When it brought Wi-Fi up, it
+// exits through silentRestart().
 class LibrarySyncActivity final : public Activity {
  public:
   LibrarySyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -64,5 +64,4 @@ class LibrarySyncActivity final : public Activity {
   void writeState() const;
   void pollCancel(bool refreshInput);
   void finishSync();
-  void exitWithResult();
 };

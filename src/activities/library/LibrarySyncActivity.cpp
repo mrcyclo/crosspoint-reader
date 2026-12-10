@@ -119,7 +119,7 @@ void LibrarySyncActivity::launchWifiSelection() {
   startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput, /*autoConnect=*/true),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) {
-                             exitWithResult();
+                             finish();
                              return;
                            }
                            startSync();
@@ -171,7 +171,7 @@ void LibrarySyncActivity::loop() {
   int y = 0;
   if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
       mappedInput.wasReleased(MappedInputManager::Button::Confirm) || mappedInput.wasScreenTapped(x, y)) {
-    exitWithResult();
+    finish();
   }
 }
 
@@ -376,11 +376,6 @@ void LibrarySyncActivity::finishSync() {
   RenderLock lock(*this);
   state = State::Done;
   requestUpdate(true);
-}
-
-void LibrarySyncActivity::exitWithResult() {
-  setResult(SyncBooksResult{updated > 0});
-  finish();
 }
 
 void LibrarySyncActivity::render(RenderLock&&) {
