@@ -80,7 +80,6 @@ class LibraryListActivity final : public UiTabListActivity {
   // Shared tail of row activation and the options menu's Open entry.
   void openBookByPath(const std::string& path);
   void promptRebuildIndex();
-  // Sync Books is offered only when an OPDS server is configured.
   static bool syncBooksAvailable();
   void launchSyncBooks();
   void resetAfterRebuild();
