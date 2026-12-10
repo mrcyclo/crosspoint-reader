@@ -2,6 +2,7 @@
 
 #include <AutoSyncCore.h>
 #include <Fnv1a.h>
+#include <KOReaderCredentialStore.h>
 #include <TrustedTime.h>
 #include <esp_attr.h>
 
@@ -18,6 +19,7 @@ struct LastRead {
   int64_t stoppedAt;
 };
 RTC_NOINIT_ATTR LastRead lastRead;
+bool skipNextOpen = false;
 
 uint32_t pathHash(const std::string& bookPath) { return fnv1a::hash(bookPath.data(), bookPath.size()); }
 
@@ -37,6 +39,20 @@ void noteReadingStopped(const std::string& bookPath) {
 bool bookReadRecently(const std::string& bookPath, const uint32_t windowSeconds) {
   if (lastRead.magic != LAST_READ_MAGIC || lastRead.pathHash != pathHash(bookPath)) return false;
   return readRecently(trustedtime::trustedNow(), lastRead.stoppedAt, windowSeconds);
+}
+
+void skipNextSyncOnOpen() { skipNextOpen = true; }
+
+bool takeSkipNextSyncOnOpen() {
+  const bool skip = skipNextOpen;
+  skipNextOpen = false;
+  return skip;
+}
+
+bool syncOnOpenWanted(const bool skipOnce, const std::string& bookPath, const bool hasPosition) {
+  const uint32_t window = skipWindowSeconds(KOREADER_STORE.getSyncOnOpenSkipMinutes());
+  const bool readRecently = hasPosition && bookReadRecently(bookPath, window);
+  return shouldSyncOnOpen({KOREADER_STORE.getSyncOnOpen(), KOREADER_STORE.hasCredentials(), skipOnce, readRecently});
 }
 
 }  // namespace autosync

@@ -40,10 +40,12 @@ constexpr uint8_t nextSkipMinutes(const uint8_t minutes) {
   return SKIP_MINUTES_CHOICES[0];
 }
 
-// The skip window for a stored minute value; one that is not a choice uses the default.
-constexpr uint32_t skipWindowSeconds(const uint8_t minutes) {
-  return (isSkipMinutesChoice(minutes) ? minutes : DEFAULT_SKIP_MINUTES) * 60u;
+// A stored minute value as a choice; one that is not a choice uses the default.
+constexpr uint8_t skipMinutes(const uint8_t stored) {
+  return isSkipMinutesChoice(stored) ? stored : DEFAULT_SKIP_MINUTES;
 }
+
+constexpr uint32_t skipWindowSeconds(const uint8_t stored) { return skipMinutes(stored) * 60u; }
 
 // Epoch seconds; 0 means unknown, which never counts as recent.
 bool readRecently(int64_t nowEpoch, int64_t stoppedEpoch, uint32_t windowSeconds);
@@ -51,7 +53,7 @@ bool readRecently(int64_t nowEpoch, int64_t stoppedEpoch, uint32_t windowSeconds
 struct OpenContext {
   bool syncOnOpenEnabled;
   bool hasCredentials;
-  bool silentBoot;
+  bool skipOnce;
   bool readRecently;
 };
 bool shouldSyncOnOpen(const OpenContext& ctx);
@@ -71,5 +73,11 @@ enum class ProgressAction { None, Apply, Push };
 // received after this device's last sync and after its last page turn is applied; otherwise page
 // turns since the last sync are pushed. The two clocks are compared only when both sides changed.
 ProgressAction decideProgress(const ReadTimes& times, int64_t remoteTs);
+
+// A reading session turned pages at `turnAt`. A clock restored behind an earlier stamp after power loss
+// must still count as a newer turn, so the stamp never goes back.
+ReadTimes withPageTurn(ReadTimes times, int64_t turnAt);
+// A sync covered the page turns so far. serverTs 0 (a reply with no timestamp) keeps the last known one.
+ReadTimes withSync(ReadTimes times, int64_t serverTs);
 
 }  // namespace autosync

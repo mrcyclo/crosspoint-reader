@@ -301,7 +301,6 @@ bool EpubReaderActivity::loadBook() {
 #if CROSSPOINT_VECTOR_FONTS
   bookFontSystem.open(epub, renderer);
 #endif
-  autoOpenSyncPending = autoOpenSyncExpected();
 
   ImageBlock::clearRenderFailures();
   ImageBlock::setExtractor(epub.get(), [](void* ctx, const char* src, const char* dest) {
@@ -334,6 +333,9 @@ bool EpubReaderActivity::loadBook() {
                                 (static_cast<uint32_t>(data[8]) << 16) | (static_cast<uint32_t>(data[9]) << 24);
     }
   }
+
+  // Decided once, before the first page; this open uses up a pending skip.
+  autoOpenSyncPending = autosync::syncOnOpenWanted(autosync::takeSkipNextSyncOnOpen(), bookPath, progressLoaded);
 
   // Only a book with no saved position starts at the text reference; a reader
   // who paged back into spine 0 stays there.
@@ -793,13 +795,11 @@ void EpubReaderActivity::loop() {
 
   rememberBookOnceRendered();
 
-  if ((bookRemembered || autoOpenSyncPending) && !autoOpenSyncChecked) {
-    autoOpenSyncChecked = true;
+  if (autoOpenSyncPending) {
+    // Still pending while the sync replaces this reader, so render keeps the page blank meanwhile.
     if (startAutoOpenSync()) return;
-    if (autoOpenSyncPending) {
-      autoOpenSyncPending = false;
-      requestUpdate();
-    }
+    autoOpenSyncPending = false;
+    requestUpdate();
   }
 
   // The radio stopped for a chapter build: once the render task has let go of the lock, that page
@@ -1472,40 +1472,13 @@ unsigned long EpubReaderActivity::confirmLongPressThreshold() const {
   }
 }
 
-namespace {
-// A book whose cache was cleared (Sync Books re-downloaded it, for one) lost its position and opens at
-// the start, so the skip window must not keep the sync from bringing the position back.
-bool readRecentlyWithPosition(const std::string& bookPath) {
-  const uint32_t window = autosync::skipWindowSeconds(KOREADER_STORE.getSyncOnOpenSkipMinutes());
-  if (!autosync::bookReadRecently(bookPath, window)) return false;
-  return Storage.exists((Epub(bookPath, "/.crosspoint").getCachePath() + "/progress.bin").c_str());
-}
-
-bool syncOnOpenAllowed(const bool silentBoot, const std::string& bookPath) {
-  return autosync::shouldSyncOnOpen({KOREADER_STORE.getSyncOnOpen(), KOREADER_STORE.hasCredentials(), silentBoot,
-                                     readRecentlyWithPosition(bookPath)});
-}
-}  // namespace
-
 void EpubReaderActivity::onExit() {
   ReaderActivity::onExit();
   autosync::noteReadingStopped(bookPath);
   autosync::flushPageTurn();
 }
 
-bool EpubReaderActivity::autoOpenSyncExpected() const {
-  if (KOReaderSyncActivity::skipNextAutoOpenPending()) return false;
-  return syncOnOpenAllowed(bootWasSilentRestartToReader(), bookPath);
-}
-
 bool EpubReaderActivity::startAutoOpenSync() {
-  // Only the reader a silent restart reopens is skipped; later opens in this boot sync again.
-  const bool silentBoot = bootWasSilentRestartToReader();
-  const bool returningFromAutoOpen = KOReaderSyncActivity::takeSkipNextAutoOpen();
-  clearBootWasSilentRestartToReader();
-  if (returningFromAutoOpen) return false;
-  if (!syncOnOpenAllowed(silentBoot, bookPath)) return false;
-
   // No page is drawn first, so the book is not remembered yet; the restart after the sync reopens
   // APP_STATE.openEpubPath.
   APP_STATE.openEpubPath = bookPath;

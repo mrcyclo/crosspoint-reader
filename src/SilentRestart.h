@@ -22,7 +22,3 @@ void silentRestartToJoinNetwork();
 // Reboots immediately after an activity releases exclusive raw storage. The
 // RTC target ensures setup() lands on Home instead of resuming a reader.
 void restartToHomeAfterStorageHandoff();
-
-// True when setup() resumed from silentRestartToReader() into the open book, until cleared.
-bool bootWasSilentRestartToReader();
-void clearBootWasSilentRestartToReader();

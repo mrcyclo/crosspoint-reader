@@ -59,6 +59,7 @@
 #include "fontIds.h"
 #include "network/CrossPointWebServer.h"
 #include "platform/UsbSerialJtagHandoff.h"
+#include "sync/AutoSyncRecent.h"
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
@@ -177,12 +178,6 @@ static void idleDisplayWhileAwake() {
   RenderLock lock(RenderLock::Mode::Try);
   if (lock.ownsLock()) display.controllerIdle();
 }
-
-static bool bootResumedIntoReader = false;
-
-bool bootWasSilentRestartToReader() { return bootResumedIntoReader; }
-
-void clearBootWasSilentRestartToReader() { bootResumedIntoReader = false; }
 
 // A silent restart is internal maintenance, so the light must come back exactly
 // as the user left it. SETTINGS.frontlightOn is the saved preference and
@@ -959,7 +954,7 @@ void setup() {
     activityManager.goToCrashReport();
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_READER &&
              !APP_STATE.openEpubPath.empty()) {
-    bootResumedIntoReader = true;
+    autosync::skipNextSyncOnOpen();
     activityManager.goToReader(APP_STATE.openEpubPath);
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_JOIN_NETWORK) {
     // Rebooted on the way *into* File Transfer > Join Network for a fresh heap;

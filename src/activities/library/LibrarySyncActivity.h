@@ -13,8 +13,8 @@
 // Entries are matched by id against SYNC_STATE_FILE; a changed `updated`
 // re-downloads, and a changed destination path (renamed title or author)
 // downloads to the new path and removes the old file. See autosync::planBook.
-// Finishes with SyncBooksResult{changed}; when it brought Wi-Fi up it exits
-// through silentRestart() instead.
+// A changed book marks the library index dirty. When it brought Wi-Fi up, it
+// exits through silentRestart().
 class LibrarySyncActivity final : public Activity {
  public:
   LibrarySyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -41,7 +41,7 @@ class LibrarySyncActivity final : public Activity {
   bool tearDownWifiOnExit = false;
   bool cancelRequested = false;
   bool feedComplete = false;  // the feed walk reached its last page
-  StrId feedError = StrId::STR_FETCH_FEED_FAILED;
+  StrId failureMessage = StrId::STR_SYNC_FAILED_MSG;
 
   std::vector<autosync::FeedEntry> entries;
   std::vector<autosync::SyncedBook> synced;
@@ -53,16 +53,13 @@ class LibrarySyncActivity final : public Activity {
 
   void launchWifiSelection();
   void startSync();
-  bool fetchFeed();
+  // False with `error` set when a feed page cannot be fetched or parsed.
+  bool fetchFeed(StrId& error);
   // False when the state file exists but cannot be read.
   bool planJobs();
   void runNextJob();
   bool downloadBook(const Job& job);
-  autosync::SyncedBook* findSynced(const std::string& id);
-  void recordBook(const autosync::FeedEntry& entry, const std::string& path);
-  void forgetBook(const std::string& id);
-  void writeState() const;
   void pollCancel(bool refreshInput);
+  void fail(StrId message);
   void finishSync();
-  void exitWithResult();
 };

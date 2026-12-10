@@ -11,7 +11,6 @@
 #include <OpdsTransport.h>
 #include <WiFi.h>
 
-#include <algorithm>
 #include <cstdio>
 
 #include "CrossPointSettings.h"
@@ -119,7 +118,7 @@ void LibrarySyncActivity::launchWifiSelection() {
   startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput, /*autoConnect=*/true),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) {
-                             exitWithResult();
+                             finish();
                              return;
                            }
                            startSync();
@@ -139,17 +138,13 @@ void LibrarySyncActivity::loop() {
 
   if (state == State::Loading) {
     requestUpdateAndWait();
-    if (!fetchFeed()) {
-      RenderLock lock(*this);
-      state = State::Failed;
-      requestUpdate();
+    StrId error = StrId::STR_FETCH_FEED_FAILED;
+    if (!fetchFeed(error)) {
+      fail(error);
       return;
     }
     if (!planJobs()) {
-      RenderLock lock(*this);
-      feedError = StrId::STR_SYNC_FAILED_MSG;
-      state = State::Failed;
-      requestUpdate();
+      fail(StrId::STR_SYNC_FAILED_MSG);
       return;
     }
     RenderLock lock(*this);
@@ -171,11 +166,11 @@ void LibrarySyncActivity::loop() {
   int y = 0;
   if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
       mappedInput.wasReleased(MappedInputManager::Button::Confirm) || mappedInput.wasScreenTapped(x, y)) {
-    exitWithResult();
+    finish();
   }
 }
 
-bool LibrarySyncActivity::fetchFeed() {
+bool LibrarySyncActivity::fetchFeed(StrId& error) {
   const OpdsServer& server = OPDS_STORE.getServers().front();
   std::string url = UrlUtils::ensureProtocol(server.url);
   for (int page = 0; page < MAX_FEED_PAGES && !url.empty(); ++page) {
@@ -192,7 +187,7 @@ bool LibrarySyncActivity::fetchFeed() {
     if (!fetched || !parseOk || !parser.finish()) {
       LOG_ERR("SYNC", "Feed page %d failed (HTTP %d): %s", page + 1, HttpDownloader::lastStatus(), url.c_str());
       const bool httpFailed = !fetched && parseOk;
-      feedError = httpFailed ? feedFailureMessage() : StrId::STR_PARSE_FEED_FAILED;
+      error = httpFailed ? feedFailureMessage() : StrId::STR_PARSE_FEED_FAILED;
       return false;
     }
     for (const auto& entry : parser.entries()) {
@@ -226,7 +221,7 @@ bool LibrarySyncActivity::planJobs() {
   bool stateChanged = false;
   for (size_t i = 0; i < entries.size(); ++i) {
     const auto& entry = entries[i];
-    const autosync::SyncedBook* previous = findSynced(entry.id);
+    const autosync::SyncedBook* previous = autosync::findSyncedBook(synced, entry.id);
     const std::string dest = serverNamed && previous ? previous->path : opdsDownloadPath(entry.author, entry.title);
     if (!autosync::tsvSafe(entry.id) || !autosync::tsvSafe(entry.updated) || !autosync::tsvSafe(dest)) {
       LOG_ERR("SYNC", "Unstorable entry skipped: %s", entry.id.c_str());
@@ -240,11 +235,11 @@ bool LibrarySyncActivity::planJobs() {
       case autosync::BookAction::Skip:
         break;
       case autosync::BookAction::Adopt:
-        recordBook(entry, dest);
+        autosync::upsertSyncedBook(synced, entry.id, entry.updated, dest);
         stateChanged = true;
         break;
       case autosync::BookAction::Forget:
-        forgetBook(entry.id);
+        autosync::forgetSyncedBook(synced, entry.id);
         stateChanged = true;
         break;
       case autosync::BookAction::Redownload:
@@ -257,7 +252,7 @@ bool LibrarySyncActivity::planJobs() {
     stateChanged = true;
   }
   if (stateChanged) {
-    writeState();
+    autosync::saveSyncState(synced);
   }
   LOG_INF("SYNC", "%u to download", static_cast<unsigned>(jobs.size()));
   return true;
@@ -285,8 +280,8 @@ void LibrarySyncActivity::runNextJob() {
     LOG_ERR("SYNC", "Could not remove old copy %s", job.previousPath.c_str());
   }
   ++updated;
-  recordBook(entry, job.dest);
-  writeState();
+  autosync::upsertSyncedBook(synced, entry.id, entry.updated, job.dest);
+  autosync::saveSyncState(synced);
 }
 
 // Stages into "<dest>.sync" so a failed or non-EPUB answer never replaces the copy on the card.
@@ -329,29 +324,6 @@ bool LibrarySyncActivity::downloadBook(const Job& job) {
   return true;
 }
 
-autosync::SyncedBook* LibrarySyncActivity::findSynced(const std::string& id) {
-  const auto it = std::find_if(synced.begin(), synced.end(), [&](const autosync::SyncedBook& b) { return b.id == id; });
-  return it == synced.end() ? nullptr : &*it;
-}
-
-void LibrarySyncActivity::recordBook(const autosync::FeedEntry& entry, const std::string& path) {
-  if (auto* book = findSynced(entry.id)) {
-    book->updated = entry.updated;
-    book->path = path;
-    return;
-  }
-  synced.push_back({entry.id, entry.updated, path});
-}
-
-void LibrarySyncActivity::forgetBook(const std::string& id) {
-  const auto it = std::find_if(synced.begin(), synced.end(), [&](const autosync::SyncedBook& b) { return b.id == id; });
-  if (it != synced.end()) {
-    synced.erase(it);
-  }
-}
-
-void LibrarySyncActivity::writeState() const { autosync::saveSyncState(synced); }
-
 // refreshInput: called from inside a blocking transfer, where the activity loop cannot update input.
 void LibrarySyncActivity::pollCancel(const bool refreshInput) {
   if (cancelRequested) return;
@@ -367,6 +339,13 @@ void LibrarySyncActivity::pollCancel(const bool refreshInput) {
   }
 }
 
+void LibrarySyncActivity::fail(const StrId message) {
+  RenderLock lock(*this);
+  failureMessage = message;
+  state = State::Failed;
+  requestUpdate();
+}
+
 void LibrarySyncActivity::finishSync() {
   const char* suffix = cancelRequested ? " (cancelled)" : "";
   LOG_INF("SYNC", "Done: %d updated, %d failed%s", updated, failed, suffix);
@@ -376,11 +355,6 @@ void LibrarySyncActivity::finishSync() {
   RenderLock lock(*this);
   state = State::Done;
   requestUpdate(true);
-}
-
-void LibrarySyncActivity::exitWithResult() {
-  setResult(SyncBooksResult{updated > 0});
-  finish();
 }
 
 void LibrarySyncActivity::render(RenderLock&&) {
@@ -415,7 +389,7 @@ void LibrarySyncActivity::render(RenderLock&&) {
     }
     case State::Failed:
       renderer.drawCenteredText(UI_12_FONT_ID, midY - 20, tr(STR_ERROR_MSG), true, EpdFontFamily::BOLD);
-      drawMessage(renderer, midY + 10, UI_10_FONT_ID, I18N.get(feedError), EpdFontFamily::REGULAR);
+      drawMessage(renderer, midY + 10, UI_10_FONT_ID, I18N.get(failureMessage), EpdFontFamily::REGULAR);
       break;
     case State::Done:
       snprintf(line, sizeof(line), tr(STR_SYNC_BOOKS_SUMMARY), updated, failed);

@@ -228,14 +228,11 @@ class EpubReaderActivity final : public ReaderActivity {
   void openClippings();
   void applyProgressChange(const ProgressChangeResult& progress);
   bool launchKOReaderSync(KOReaderSyncActivity::Mode mode = KOReaderSyncActivity::Mode::Manual);
-  // Once per reader: from the first loop when a sync is expected, else after the first page.
+  // From the first loop when loadBook decided a sync: draws the status popup and launches it.
   bool startAutoOpenSync();
-  // Same gates as startAutoOpenSync, without consuming its one-shot flags.
-  bool autoOpenSyncExpected() const;
-  // Set at open when an automatic sync will follow: nothing is drawn until it starts (startAutoOpenSync
-  // paints the status popup), and the page renders normally when it is skipped.
+  // Set by loadBook when Sync On Open will run: nothing is drawn until it starts, and the page renders
+  // normally if it cannot start.
   bool autoOpenSyncPending = false;
-  bool autoOpenSyncChecked = false;
   // frameBufferLoanCount() when loadBook started: a later count means a loan whitened the framebuffer.
   uint32_t loansAtLoad = 0;
   unsigned long confirmLongPressThreshold() const;

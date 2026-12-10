@@ -4,8 +4,6 @@
 #include <Logging.h>
 #include <OpdsEntry.h>
 
-#include <algorithm>
-
 #include "OpdsServerStore.h"
 
 namespace autosync {
@@ -70,15 +68,8 @@ void rememberDownloadedBook(const OpdsServer& server, const std::string& rawId, 
     LOG_ERR("SYNC", "Unreadable %s: download not recorded", SYNC_STATE_FILE);
     return;
   }
-  std::vector<SyncedBook>& books = *loaded;
-  const auto it = std::find_if(books.begin(), books.end(), [&](const SyncedBook& b) { return b.id == id; });
-  if (it == books.end()) {
-    books.push_back({id, "", path});
-  } else {
-    it->updated.clear();
-    it->path = path;
-  }
-  saveSyncState(books);
+  upsertSyncedBook(*loaded, id, "", path);
+  saveSyncState(*loaded);
 }
 
 }  // namespace autosync

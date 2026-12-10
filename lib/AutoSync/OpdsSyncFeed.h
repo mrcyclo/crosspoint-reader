@@ -31,6 +31,7 @@ class OpdsSyncFeedParser {
   static void onText(void* user, const char* s, int len);
   void handleStart(const char* name, const char** attrs);
   void handleEnd(const char* name);
+  bool parse(const char* data, size_t len, bool isFinal);
 
   void* parser = nullptr;
   bool failed = false;
@@ -54,6 +55,13 @@ inline bool tsvSafe(const std::string& value) { return value.find_first_of("\t\n
 
 std::vector<SyncedBook> parseSyncState(const std::string& text);
 std::string serializeSyncState(const std::vector<SyncedBook>& books);
+
+// The tracked book with `id`, or nullptr.
+SyncedBook* findSyncedBook(std::vector<SyncedBook>& books, const std::string& id);
+// Tracks `id` at `path` with `updated`, replacing its row when there is one.
+void upsertSyncedBook(std::vector<SyncedBook>& books, const std::string& id, const std::string& updated,
+                      const std::string& path);
+void forgetSyncedBook(std::vector<SyncedBook>& books, const std::string& id);
 
 // Drops rows the OPDS browser recorded (no date yet) for books a complete feed does not list: Sync Books
 // never updates those, and nothing else would remove them. True when a row was dropped.
