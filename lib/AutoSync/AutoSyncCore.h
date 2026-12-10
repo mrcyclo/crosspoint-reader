@@ -51,7 +51,7 @@ bool readRecently(int64_t nowEpoch, int64_t stoppedEpoch, uint32_t windowSeconds
 struct OpenContext {
   bool syncOnOpenEnabled;
   bool hasCredentials;
-  bool silentBoot;
+  bool skipOnce;
   bool readRecently;
 };
 bool shouldSyncOnOpen(const OpenContext& ctx);

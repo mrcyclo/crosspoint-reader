@@ -8,7 +8,7 @@ bool readRecently(const int64_t nowEpoch, const int64_t stoppedEpoch, const uint
 }
 
 bool shouldSyncOnOpen(const OpenContext& ctx) {
-  return ctx.syncOnOpenEnabled && ctx.hasCredentials && !ctx.silentBoot && !ctx.readRecently;
+  return ctx.syncOnOpenEnabled && ctx.hasCredentials && !ctx.skipOnce && !ctx.readRecently;
 }
 
 ProgressAction decideProgress(const ReadTimes& times, const int64_t remoteTs) {

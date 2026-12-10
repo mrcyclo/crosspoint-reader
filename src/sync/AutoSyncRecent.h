@@ -10,4 +10,10 @@ namespace autosync {
 void noteReadingStopped(const std::string& bookPath);
 bool bookReadRecently(const std::string& bookPath, uint32_t windowSeconds);
 
+// The next reader open skips Sync On Open once: the reader a silent restart reopens, and the one an
+// AutoOpen session returns to without a restart, must not sync again.
+void skipNextSyncOnOpen();
+bool skipNextSyncOnOpenPending();
+bool takeSkipNextSyncOnOpen();
+
 }  // namespace autosync

@@ -24,7 +24,7 @@ TEST(DeadlineTest, RemainingIsZeroWhenExpired) {
   EXPECT_EQ(d.remaining(99999), 0u);
 }
 
-TEST(AutoSyncPolicyTest, SkipsOnSilentBoot) { EXPECT_FALSE(shouldSyncOnOpen({true, true, true, false})); }
+TEST(AutoSyncPolicyTest, SkipsOnce) { EXPECT_FALSE(shouldSyncOnOpen({true, true, true, false})); }
 
 TEST(AutoSyncPolicyTest, SkipsWhenDisabled) {
   EXPECT_FALSE(shouldSyncOnOpen({false, true, false, false}));

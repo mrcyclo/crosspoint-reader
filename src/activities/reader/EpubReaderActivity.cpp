@@ -1481,8 +1481,8 @@ bool readRecentlyWithPosition(const std::string& bookPath) {
   return Storage.exists((Epub(bookPath, "/.crosspoint").getCachePath() + "/progress.bin").c_str());
 }
 
-bool syncOnOpenAllowed(const bool silentBoot, const std::string& bookPath) {
-  return autosync::shouldSyncOnOpen({KOREADER_STORE.getSyncOnOpen(), KOREADER_STORE.hasCredentials(), silentBoot,
+bool syncOnOpenAllowed(const bool skipOnce, const std::string& bookPath) {
+  return autosync::shouldSyncOnOpen({KOREADER_STORE.getSyncOnOpen(), KOREADER_STORE.hasCredentials(), skipOnce,
                                      readRecentlyWithPosition(bookPath)});
 }
 }  // namespace
@@ -1494,17 +1494,11 @@ void EpubReaderActivity::onExit() {
 }
 
 bool EpubReaderActivity::autoOpenSyncExpected() const {
-  if (KOReaderSyncActivity::skipNextAutoOpenPending()) return false;
-  return syncOnOpenAllowed(bootWasSilentRestartToReader(), bookPath);
+  return syncOnOpenAllowed(autosync::skipNextSyncOnOpenPending(), bookPath);
 }
 
 bool EpubReaderActivity::startAutoOpenSync() {
-  // Only the reader a silent restart reopens is skipped; later opens in this boot sync again.
-  const bool silentBoot = bootWasSilentRestartToReader();
-  const bool returningFromAutoOpen = KOReaderSyncActivity::takeSkipNextAutoOpen();
-  clearBootWasSilentRestartToReader();
-  if (returningFromAutoOpen) return false;
-  if (!syncOnOpenAllowed(silentBoot, bookPath)) return false;
+  if (!syncOnOpenAllowed(autosync::takeSkipNextSyncOnOpen(), bookPath)) return false;
 
   // No page is drawn first, so the book is not remembered yet; the restart after the sync reopens
   // APP_STATE.openEpubPath.

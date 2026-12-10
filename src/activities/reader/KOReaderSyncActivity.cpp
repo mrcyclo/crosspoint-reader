@@ -24,6 +24,7 @@
 #include "components/UiAppHelpers.h"  // list icons for the compare rows
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
+#include "sync/AutoSyncRecent.h"
 #include "sync/AutoSyncWifi.h"
 #include "sync/ReadTimes.h"
 #include "sync/SyncEngine.h"
@@ -53,14 +54,6 @@ KOReaderSyncActivity::KOReaderSyncActivity(GfxRenderer& renderer, MappedInputMan
       remotePosition{},
       localProgress(std::move(localKoPos)),
       pluginEventsOnly(pluginEventsOnly) {}
-
-bool KOReaderSyncActivity::skipNextAutoOpen = false;
-
-bool KOReaderSyncActivity::takeSkipNextAutoOpen() {
-  const bool skip = skipNextAutoOpen;
-  skipNextAutoOpen = false;
-  return skip;
-}
 
 void KOReaderSyncActivity::ensureEpubLoaded() {
   if (!epub) {
@@ -498,7 +491,7 @@ void KOReaderSyncActivity::onExit() {
   Activity::onExit();
 
   if (isAuto()) {
-    skipNextAutoOpen = true;
+    autosync::skipNextSyncOnOpen();
     KOReaderSyncClient::setRequestTimeout(0);
   }
 

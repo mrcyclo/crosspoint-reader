@@ -34,10 +34,6 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
                                 CrossPointPosition localPosition, SavedProgressPosition localKoPos,
                                 std::string localChapterName, bool pluginEventsOnly = false, Mode mode = Mode::Manual);
 
-  // True once after an AutoOpen session ends, so the reader it reopens does not sync again.
-  static bool takeSkipNextAutoOpen();
-  static bool skipNextAutoOpenPending() { return skipNextAutoOpen; }
-
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -62,7 +58,6 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
   Mode mode;
   std::optional<autosync::Deadline> deadline;
   bool returnRequested = false;
-  static bool skipNextAutoOpen;
   std::string epubPath;
   std::string localChapterName;
   CrossPointPosition localPosition;
