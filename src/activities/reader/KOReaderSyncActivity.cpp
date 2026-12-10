@@ -79,11 +79,6 @@ void KOReaderSyncActivity::saveProgressAndReturn(int spineIndex, int page) {
     offset = remotePosition.visibleTextOffset;
   }
   if (!EpubReaderUtils::saveProgress(*epub, spineIndex, page, 0, offset)) {
-    if (isAuto()) {
-      LOG_ERR("KOSync", "Auto sync could not save the remote position");
-      returnToReader();
-      return;
-    }
     {
       RenderLock lock(*this);
       state = SYNC_FAILED;
@@ -106,12 +101,6 @@ bool KOReaderSyncActivity::smartSyncEnabled() const {
   return isAuto() || KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART;
 }
 
-bool KOReaderSyncActivity::autoDeadlineExpired(const char* stage) const {
-  if (!deadline || !deadline->expired(millis())) return false;
-  LOG_INF("KOSync", "Auto sync time budget spent before %s", stage);
-  return true;
-}
-
 bool KOReaderSyncActivity::armAutoRequest(const char* stage) const {
   if (!deadline) return true;
   const uint32_t remaining = deadline->remaining(millis());
@@ -125,8 +114,9 @@ bool KOReaderSyncActivity::armAutoRequest(const char* stage) const {
 }
 
 // AutoOpen sends a single GET: no sync extensions and no alternate lookup, which would cost another TLS
-// request on every open. The request timeout is armed after hashing so the session stays within its budget.
+// request on every open. The budget is checked before hashing and the request timeout armed after it.
 bool KOReaderSyncActivity::pullProgressOnly(syncEngine::Pull& pull) const {
+  if (!armAutoRequest("hash")) return false;
   pull.documentHash = syncEngine::documentId(epubPath);
   if (pull.documentHash.empty()) return true;
   if (!armAutoRequest("GET")) return false;
@@ -211,15 +201,10 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
 
 void KOReaderSyncActivity::performSync() {
   WifiPowerSaveGuard psGuard;
-  if (autoDeadlineExpired("hash")) {
-    returnToReader();
-    return;
-  }
   // One status line covers the whole exchange: rendering is locked on C3 while it runs.
   {
     RenderLock lock(*this);
-    const bool clippings = !isAuto() && KOREADER_STORE.getSyncClippings();
-    statusMessage = clippings ? tr(STR_SYNCING_CLIPPINGS) : tr(STR_FETCH_PROGRESS);
+    statusMessage = KOREADER_STORE.getSyncClippings() ? tr(STR_SYNCING_CLIPPINGS) : tr(STR_FETCH_PROGRESS);
   }
   requestUpdateAndWait();
 
