@@ -2,6 +2,7 @@
 
 #include <expat.h>
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace autosync {
@@ -16,14 +17,6 @@ std::string localName(const char* name) {
   const size_t pos = s.find_last_of(":|");
   if (pos == std::string::npos) return s;
   return s.substr(pos + 1);
-}
-
-std::string trim(const std::string& s) {
-  const char* ws = " \t\r\n";
-  const size_t b = s.find_first_not_of(ws);
-  if (b == std::string::npos) return "";
-  const size_t e = s.find_last_not_of(ws);
-  return s.substr(b, e - b + 1);
 }
 
 std::string attr(const char** attrs, const char* key) {
@@ -195,6 +188,25 @@ std::string serializeSyncState(const std::vector<SyncedBook>& books) {
   return out;
 }
 
+std::string trim(const std::string& s) {
+  const char* ws = " \t\r\n";
+  const size_t b = s.find_first_not_of(ws);
+  if (b == std::string::npos) return "";
+  const size_t e = s.find_last_not_of(ws);
+  return s.substr(b, e - b + 1);
+}
+
+bool dropUnlistedUndated(std::vector<SyncedBook>& books, const std::vector<FeedEntry>& feed) {
+  const auto unlisted = [&feed](const SyncedBook& book) {
+    if (!book.updated.empty()) return false;
+    return std::none_of(feed.begin(), feed.end(), [&book](const FeedEntry& entry) { return entry.id == book.id; });
+  };
+  const auto kept = std::remove_if(books.begin(), books.end(), unlisted);
+  if (kept == books.end()) return false;
+  books.erase(kept, books.end());
+  return true;
+}
+
 BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const std::string& destPath,
                     const std::optional<size_t> destSize, const bool previousExists) {
   if (!previous) {
@@ -204,6 +216,12 @@ BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const st
   }
   if (!previousExists) return BookAction::Forget;
   if (previous->path != destPath) return BookAction::MoveAndRedownload;
+  // Recorded by the OPDS browser when it downloaded the book, before any sync knew the book's date:
+  // the copy is current unless the feed lists another size.
+  if (previous->updated.empty()) {
+    const bool sizeDiffers = entry.length > 0 && destSize && *destSize != entry.length;
+    return sizeDiffers ? BookAction::Redownload : BookAction::Adopt;
+  }
   if (previous->updated != entry.updated) return BookAction::Redownload;
   return BookAction::Skip;
 }
