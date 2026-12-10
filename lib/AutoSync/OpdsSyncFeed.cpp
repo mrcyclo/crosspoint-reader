@@ -46,22 +46,16 @@ OpdsSyncFeedParser::~OpdsSyncFeedParser() {
   }
 }
 
-bool OpdsSyncFeedParser::feed(const char* data, size_t len) {
-  if (failed) return false;
-  if (XML_Parse(static_cast<XML_Parser>(parser), data, static_cast<int>(len), 0) == XML_STATUS_ERROR) {
-    failed = true;
-    return false;
-  }
-  return true;
-}
+bool OpdsSyncFeedParser::feed(const char* data, size_t len) { return parse(data, len, false); }
 
-bool OpdsSyncFeedParser::finish() {
+bool OpdsSyncFeedParser::finish() { return parse("", 0, true); }
+
+bool OpdsSyncFeedParser::parse(const char* data, const size_t len, const bool isFinal) {
   if (failed) return false;
-  if (XML_Parse(static_cast<XML_Parser>(parser), "", 0, 1) == XML_STATUS_ERROR) {
+  if (XML_Parse(static_cast<XML_Parser>(parser), data, static_cast<int>(len), isFinal) == XML_STATUS_ERROR) {
     failed = true;
-    return false;
   }
-  return true;
+  return !failed;
 }
 
 void OpdsSyncFeedParser::onStart(void* user, const char* name, const char** attrs) {

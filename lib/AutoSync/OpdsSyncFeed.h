@@ -31,6 +31,7 @@ class OpdsSyncFeedParser {
   static void onText(void* user, const char* s, int len);
   void handleStart(const char* name, const char** attrs);
   void handleEnd(const char* name);
+  bool parse(const char* data, size_t len, bool isFinal);
 
   void* parser = nullptr;
   bool failed = false;
