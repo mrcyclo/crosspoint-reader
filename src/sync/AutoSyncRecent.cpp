@@ -2,6 +2,7 @@
 
 #include <AutoSyncCore.h>
 #include <Fnv1a.h>
+#include <KOReaderCredentialStore.h>
 #include <TrustedTime.h>
 #include <esp_attr.h>
 
@@ -42,12 +43,16 @@ bool bookReadRecently(const std::string& bookPath, const uint32_t windowSeconds)
 
 void skipNextSyncOnOpen() { skipNextOpen = true; }
 
-bool skipNextSyncOnOpenPending() { return skipNextOpen; }
-
 bool takeSkipNextSyncOnOpen() {
   const bool skip = skipNextOpen;
   skipNextOpen = false;
   return skip;
+}
+
+bool syncOnOpenWanted(const bool skipOnce, const std::string& bookPath, const bool hasPosition) {
+  const uint32_t window = skipWindowSeconds(KOREADER_STORE.getSyncOnOpenSkipMinutes());
+  const bool readRecently = hasPosition && bookReadRecently(bookPath, window);
+  return shouldSyncOnOpen({KOREADER_STORE.getSyncOnOpen(), KOREADER_STORE.hasCredentials(), skipOnce, readRecently});
 }
 
 }  // namespace autosync
