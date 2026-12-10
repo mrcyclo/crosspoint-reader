@@ -81,6 +81,12 @@ void rememberJoin(const std::string& ssid) {
   lastJoin.magic = LAST_JOIN_MAGIC;
 }
 
+const VisibleNetwork* findVisible(const ScanResult& scan, const std::string& ssid) {
+  const auto it =
+      std::find_if(scan.networks.begin(), scan.networks.end(), [&](const VisibleNetwork& n) { return n.ssid == ssid; });
+  return it == scan.networks.end() ? nullptr : &*it;
+}
+
 ScanResult scanVisibleNetworks(const Deadline& deadline) {
   ScanResult scan;
   WiFi.persistent(false);
@@ -113,9 +119,7 @@ ScanResult scanVisibleNetworks(const Deadline& deadline) {
     memcpy(network.hint.bssid, WiFi.BSSID(i), sizeof(network.hint.bssid));
 #endif
     // Results come strongest first; keep that access point for an SSID seen more than once.
-    const bool seen = std::any_of(scan.networks.begin(), scan.networks.end(),
-                                  [&](const VisibleNetwork& n) { return n.ssid == network.ssid; });
-    if (!seen) {
+    if (!findVisible(scan, network.ssid)) {
       scan.networks.push_back(std::move(network));
     }
   }
@@ -123,12 +127,6 @@ ScanResult scanVisibleNetworks(const Deadline& deadline) {
   LOG_INF("AUTOSYNC", "Wi-Fi scan: %d networks in %u ms", static_cast<int>(found),
           static_cast<unsigned>(millis() - scanStart));
   return scan;
-}
-
-const VisibleNetwork* findVisible(const ScanResult& scan, const std::string& ssid) {
-  const auto it =
-      std::find_if(scan.networks.begin(), scan.networks.end(), [&](const VisibleNetwork& n) { return n.ssid == ssid; });
-  return it == scan.networks.end() ? nullptr : &*it;
 }
 
 // Saved networks the scan saw, last-connected first. When none is visible, the last-connected one is still
@@ -208,6 +206,12 @@ bool tryJoin(const Candidate& candidate, const Deadline& deadline, const uint32_
   return true;
 }
 
+void shutdownWifi() {
+  if (WiFi.getMode() == WIFI_MODE_NULL) return;
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+}
+
 }  // namespace
 
 bool connectSavedWifi(const Deadline& deadline) {
@@ -240,12 +244,6 @@ bool connectSavedWifi(const Deadline& deadline) {
   }
   shutdownWifi();
   return false;
-}
-
-void shutdownWifi() {
-  if (WiFi.getMode() == WIFI_MODE_NULL) return;
-  WiFi.disconnect(true);
-  WiFi.mode(WIFI_OFF);
 }
 
 }  // namespace autosync
