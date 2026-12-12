@@ -3,7 +3,8 @@
 #include <Epub.h>
 #include <HalStorage.h>
 #include <Logging.h>
-#include <TrustedTime.h>
+
+#include "ReadingSessionLog.h"
 
 namespace autosync {
 namespace {
@@ -25,27 +26,13 @@ struct Session {
 };
 Session session;
 
-std::string cacheDir(const std::string& bookPath) { return Epub(bookPath, "/.crosspoint").getCachePath(); }
+// Opens the book for its size and modification time, which name the cache folder.
+std::string cacheDir(const std::string& bookPath) { return Epub::makeCachePath(bookPath, "/.crosspoint", bookPath); }
 
-std::string recordPath(const std::string& bookPath) { return cacheDir(bookPath) + "/read-times.bin"; }
+std::string recordPath(const std::string& dir) { return dir + "/read-times.bin"; }
 
-void saveReadTimes(const std::string& bookPath, const ReadTimes& times) {
-  // A cleared cache took the position with it; recreating the folder for this record alone would
-  // hide that from the next sync.
-  if (!Storage.exists(cacheDir(bookPath).c_str())) return;
-  const Record record{MAGIC, 0, times};
-  HalFile file;
-  if (!Storage.openFileForWrite("SYNC", recordPath(bookPath), file)) return;
-  if (file.write(&record, sizeof(record)) != sizeof(record)) {
-    LOG_ERR("SYNC", "Could not write read times for %s", bookPath.c_str());
-  }
-  file.close();
-}
-
-}  // namespace
-
-std::optional<ReadTimes> loadReadTimes(const std::string& bookPath) {
-  const std::string path = recordPath(bookPath);
+std::optional<ReadTimes> loadFrom(const std::string& dir) {
+  const std::string path = recordPath(dir);
   if (!Storage.exists(path.c_str())) return std::nullopt;
   Record record{};
   HalFile file;
@@ -56,6 +43,25 @@ std::optional<ReadTimes> loadReadTimes(const std::string& bookPath) {
   return record.times;
 }
 
+template <typename Update>
+void updateReadTimes(const std::string& bookPath, Update update) {
+  const std::string dir = cacheDir(bookPath);
+  // A cleared cache took the position with it; recreating the folder for this record alone would
+  // hide that from the next sync.
+  if (!Storage.exists(dir.c_str())) return;
+  const Record record{MAGIC, 0, update(loadFrom(dir).value_or(ReadTimes{}))};
+  HalFile file;
+  if (!Storage.openFileForWrite("SYNC", recordPath(dir), file)) return;
+  if (file.write(&record, sizeof(record)) != sizeof(record)) {
+    LOG_ERR("SYNC", "Could not write read times for %s", bookPath.c_str());
+  }
+  file.close();
+}
+
+}  // namespace
+
+std::optional<ReadTimes> loadReadTimes(const std::string& bookPath) { return loadFrom(cacheDir(bookPath)); }
+
 void notePositionSaved(const std::string& bookPath, const int spineIndex, const int pageNumber) {
   if (session.bookPath != bookPath) {
     session = Session{bookPath, spineIndex, pageNumber, 0};
@@ -64,7 +70,7 @@ void notePositionSaved(const std::string& bookPath, const int spineIndex, const 
   if (session.spineIndex == spineIndex && session.pageNumber == pageNumber) return;
   session.spineIndex = spineIndex;
   session.pageNumber = pageNumber;
-  const int64_t now = trustedtime::trustedNow();
+  const int64_t now = readingSessionLog::clockNow();
   if (now != 0) session.turnAt = now;
 }
 
@@ -72,11 +78,11 @@ void flushPageTurn() {
   const Session ended = session;
   session = Session{};
   if (ended.turnAt == 0) return;
-  saveReadTimes(ended.bookPath, withPageTurn(loadReadTimes(ended.bookPath).value_or(ReadTimes{}), ended.turnAt));
+  updateReadTimes(ended.bookPath, [&](const ReadTimes& times) { return withPageTurn(times, ended.turnAt); });
 }
 
 void noteSynced(const std::string& bookPath, const int64_t serverTs) {
-  saveReadTimes(bookPath, withSync(loadReadTimes(bookPath).value_or(ReadTimes{}), serverTs));
+  updateReadTimes(bookPath, [&](const ReadTimes& times) { return withSync(times, serverTs); });
 }
 
 }  // namespace autosync
