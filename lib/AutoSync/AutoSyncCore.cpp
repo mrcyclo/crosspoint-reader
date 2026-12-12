@@ -21,6 +21,10 @@ ProgressAction decideProgress(const ReadTimes& times, const int64_t remoteTs) {
   return ProgressAction::None;
 }
 
+bool canDecideProgress(const ReadTimes& times, const bool serverHasPosition) {
+  return !serverHasPosition || times.serverTs > 0 || times.syncedTurnAt > 0;
+}
+
 ReadTimes withPageTurn(ReadTimes times, const int64_t turnAt) {
   times.turnAt = std::max(turnAt, times.turnAt + 1);
   return times;
