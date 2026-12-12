@@ -1,6 +1,7 @@
 #include "ReadTimes.h"
 
 #include <Epub.h>
+#include <Epub/Section.h>
 #include <HalStorage.h>
 #include <Logging.h>
 
@@ -20,8 +21,8 @@ struct Record {
 // Position and page turn of the book being read, between its first saved position and the reader's exit.
 struct Session {
   std::string bookPath;
-  int spineIndex = -1;
-  int pageNumber = -1;
+  PagePosition position{-1, -1, std::nullopt, std::nullopt};
+  bool turned = false;
   int64_t turnAt = 0;
 };
 Session session;
@@ -62,14 +63,21 @@ void updateReadTimes(const std::string& bookPath, Update update) {
 
 std::optional<ReadTimes> loadReadTimes(const std::string& bookPath) { return loadFrom(cacheDir(bookPath)); }
 
-void notePositionSaved(const std::string& bookPath, const int spineIndex, const int pageNumber) {
+void notePositionSaved(const std::string& bookPath, const int spineIndex, const int page,
+                       const std::optional<uint32_t> offset, const Section* section) {
+  std::optional<uint32_t> end;
+  if (offset && section && page + 1 < section->pageCount) {
+    end = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page + 1));
+  }
+  const PagePosition position{spineIndex, page, offset, end};
   if (session.bookPath != bookPath) {
-    session = Session{bookPath, spineIndex, pageNumber, 0};
+    session = Session{bookPath, position, false, 0};
     return;
   }
-  if (session.spineIndex == spineIndex && session.pageNumber == pageNumber) return;
-  session.spineIndex = spineIndex;
-  session.pageNumber = pageNumber;
+  const bool turned = isPageTurn(session.position, position);
+  session.position = position;
+  if (!turned) return;
+  session.turned = true;
   const int64_t now = readingSessionLog::clockNow();
   if (now != 0) session.turnAt = now;
 }
@@ -77,7 +85,7 @@ void notePositionSaved(const std::string& bookPath, const int spineIndex, const 
 void flushPageTurn() {
   const Session ended = session;
   session = Session{};
-  if (ended.turnAt == 0) return;
+  if (!ended.turned) return;
   updateReadTimes(ended.bookPath, [&](const ReadTimes& times) { return withPageTurn(times, ended.turnAt); });
 }
 

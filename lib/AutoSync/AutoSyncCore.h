@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace autosync {
 
@@ -50,6 +51,9 @@ constexpr uint32_t skipWindowSeconds(const uint8_t stored) { return skipMinutes(
 // Epoch seconds; 0 means unknown, which never counts as recent.
 bool readRecently(int64_t nowEpoch, int64_t stoppedEpoch, uint32_t windowSeconds);
 
+// Below this battery level Sync On Open does not bring Wi-Fi up, as main.cpp's joinWifiForSleep does not.
+constexpr uint16_t MIN_SYNC_BATTERY_PERCENT = 20;
+
 struct OpenContext {
   bool syncOnOpenEnabled;
   bool hasCredentials;
@@ -82,5 +86,28 @@ bool canDecideProgress(const ReadTimes& times, bool serverHasPosition);
 ReadTimes withPageTurn(ReadTimes times, int64_t turnAt);
 // A sync covered the page turns so far. serverTs 0 (a reply with no timestamp) keeps the last known one.
 ReadTimes withSync(ReadTimes times, int64_t serverTs);
+
+struct SleepPushContext {
+  std::optional<ReadTimes> times;
+  bool serverHasPosition;
+  int64_t remoteTs;
+  float localPercentage;
+  float remotePercentage;
+};
+// Sync On Sleep uploads page turns the server has not seen. A book with no record (no page turned or
+// synced here since its cache was built) is uploaded when the server has no position; until a sync
+// covers the record, only a position further into the book is uploaded.
+bool shouldPushOnSleep(const SleepPushContext& ctx);
+
+// A saved page: start and end are the text offsets where it and the next page begin, when known.
+struct PagePosition {
+  int spineIndex;
+  int page;
+  std::optional<uint32_t> start;
+  std::optional<uint32_t> end;
+};
+// A page laid out again (another font or margin) that still shows where the last page began is the same
+// place, not a page turn.
+bool isPageTurn(const PagePosition& last, const PagePosition& now);
 
 }  // namespace autosync

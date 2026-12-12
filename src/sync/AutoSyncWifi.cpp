@@ -4,6 +4,9 @@
 #include <Logging.h>
 #include <WiFi.h>
 #include <esp_mac.h>
+#ifndef SIMULATOR
+#include <esp_wifi.h>
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -104,6 +107,12 @@ ScanResult scanVisibleNetworks(const Deadline& deadline) {
     delay(POLL_INTERVAL_MS);
     found = WiFi.scanComplete();
   }
+#ifndef SIMULATOR
+  // A scan still running makes the join that follows fail.
+  if (found == WIFI_SCAN_RUNNING) {
+    esp_wifi_scan_stop();
+  }
+#endif
 
   scan.completed = found >= 0;
   for (int i = 0; i < found; i++) {

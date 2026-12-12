@@ -115,15 +115,14 @@ void syncEngine::syncOnSleep() {
     return;
   }
   // The latest read wins: upload only page turns made since the last sync, and only when the server
-  // has not received a later position meanwhile. Until a sync covers this book here, its stamps cannot
-  // be weighed against the server's, so it uploads only a position further into the book.
+  // has not received a later position meanwhile. See autosync::shouldPushOnSleep.
   const bool pulled = remote.result == KOReaderSyncClient::NOT_FOUND || remote.result == KOReaderSyncClient::OK;
   const bool serverHasPosition = remote.result == KOReaderSyncClient::OK;
-  const autosync::ReadTimes times = autosync::loadReadTimes(book.path).value_or(autosync::ReadTimes{});
+  const std::optional<autosync::ReadTimes> record = autosync::loadReadTimes(book.path);
+  const autosync::ReadTimes times = record.value_or(autosync::ReadTimes{});
   const int64_t remoteTs = serverHasPosition ? remote.remote.timestamp : 0;
-  const bool upload = autosync::canDecideProgress(times, serverHasPosition)
-                          ? autosync::decideProgress(times, remoteTs) == autosync::ProgressAction::Push
-                          : progress.percentage > remote.remote.percentage;
+  const bool upload =
+      autosync::shouldPushOnSleep({record, serverHasPosition, remoteTs, progress.percentage, remote.remote.percentage});
   if (!pulled || !upload) {
     LOG_INF("SYNC", "Sync on sleep: progress not uploaded (result=%d turn=%lld synced=%lld remote=%lld)", remote.result,
             static_cast<long long>(times.turnAt), static_cast<long long>(times.syncedTurnAt),

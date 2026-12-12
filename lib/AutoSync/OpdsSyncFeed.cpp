@@ -66,8 +66,13 @@ void OpdsSyncFeedParser::onEnd(void* user, const char* name) {
   static_cast<OpdsSyncFeedParser*>(user)->handleEnd(name);
 }
 
+// Summaries and content can be long; no field kept from an entry needs more than this.
+constexpr size_t MAX_TEXT_CHARS = 1024;
+
 void OpdsSyncFeedParser::onText(void* user, const char* s, int len) {
-  static_cast<OpdsSyncFeedParser*>(user)->text.append(s, static_cast<size_t>(len));
+  std::string& text = static_cast<OpdsSyncFeedParser*>(user)->text;
+  if (text.size() >= MAX_TEXT_CHARS) return;
+  text.append(s, std::min(static_cast<size_t>(len), MAX_TEXT_CHARS - text.size()));
 }
 
 void OpdsSyncFeedParser::handleStart(const char* name, const char** attrs) {
@@ -210,10 +215,10 @@ void forgetSyncedBook(std::vector<SyncedBook>& books, const std::string& id) {
   if (it != books.end()) books.erase(it);
 }
 
-bool dropUnlistedUndated(std::vector<SyncedBook>& books, const std::vector<FeedEntry>& feed) {
-  const auto unlisted = [&feed](const SyncedBook& book) {
+bool dropUnlistedUndated(std::vector<SyncedBook>& books, const std::vector<std::string>& listedIds) {
+  const auto unlisted = [&listedIds](const SyncedBook& book) {
     if (!book.updated.empty()) return false;
-    return std::none_of(feed.begin(), feed.end(), [&book](const FeedEntry& entry) { return entry.id == book.id; });
+    return std::find(listedIds.begin(), listedIds.end(), book.id) == listedIds.end();
   };
   const auto kept = std::remove_if(books.begin(), books.end(), unlisted);
   if (kept == books.end()) return false;
@@ -225,8 +230,9 @@ BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const st
                     const std::optional<size_t> destSize, const bool previousExists) {
   if (!previous) {
     if (!destSize) return BookAction::Skip;
-    if (entry.length > 0 && *destSize == entry.length) return BookAction::Adopt;
-    return BookAction::Redownload;
+    // Without a length only an empty copy is known to be wrong, and a download wipes the reading position.
+    if (entry.length == 0) return *destSize > 0 ? BookAction::Adopt : BookAction::Redownload;
+    return *destSize == entry.length ? BookAction::Adopt : BookAction::Redownload;
   }
   if (!previousExists) return BookAction::Forget;
   if (previous->path != destPath) return BookAction::MoveAndRedownload;

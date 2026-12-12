@@ -63,14 +63,15 @@ void upsertSyncedBook(std::vector<SyncedBook>& books, const std::string& id, con
                       const std::string& path);
 void forgetSyncedBook(std::vector<SyncedBook>& books, const std::string& id);
 
-// Drops rows the OPDS browser recorded (no date yet) for books a complete feed does not list: Sync Books
+// Drops rows the OPDS browser recorded (no date yet) whose id a complete feed did not list: Sync Books
 // never updates those, and nothing else would remove them. True when a row was dropped.
-bool dropUnlistedUndated(std::vector<SyncedBook>& books, const std::vector<FeedEntry>& feed);
+bool dropUnlistedUndated(std::vector<SyncedBook>& books, const std::vector<std::string>& listedIds);
 constexpr const char* SYNC_STATE_FILE = "/.crosspoint/opds-sync.tsv";
 
 // Only books already on the card are kept up to date; new ones are never downloaded.
-// Adopt records an untracked copy whose size matches the feed, or dates a row the OPDS
-// browser recorded with no date; Forget drops a tracked book the user deleted from the card.
+// Adopt records an untracked copy whose size matches the feed (or a non-empty one when the feed gives
+// no size), or dates a row the OPDS browser recorded with no date; Forget drops a tracked book the
+// user deleted from the card.
 enum class BookAction { Skip, Adopt, Forget, Redownload, MoveAndRedownload };
 BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const std::string& destPath,
                     std::optional<size_t> destSize, bool previousExists);

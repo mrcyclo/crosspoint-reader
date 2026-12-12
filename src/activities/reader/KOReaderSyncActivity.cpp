@@ -477,7 +477,7 @@ void KOReaderSyncActivity::onExit() {
   Activity::onExit();
 
   if (isAuto()) {
-    autosync::skipNextSyncOnOpen();
+    autosync::skipNextSyncOnOpen(epubPath);
     KOReaderSyncClient::setRequestTimeout(0);
   }
 

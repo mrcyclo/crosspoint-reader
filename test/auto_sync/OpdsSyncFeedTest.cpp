@@ -133,9 +133,9 @@ TEST(PlanBookTest, NoPreviousAndDifferentSizeRedownloads) {
   EXPECT_EQ(planBook(e, nullptr, "/a.epub", 99, false), BookAction::Redownload);
 }
 
-TEST(PlanBookTest, NoPreviousAndUnknownLengthRedownloads) {
+TEST(PlanBookTest, NoPreviousAndUnknownLengthAdopts) {
   const FeedEntry e = entryWith("u1");
-  EXPECT_EQ(planBook(e, nullptr, "/a.epub", 100, false), BookAction::Redownload);
+  EXPECT_EQ(planBook(e, nullptr, "/a.epub", 100, false), BookAction::Adopt);
 }
 
 TEST(PlanBookTest, PreviousFileDeletedForgets) {
@@ -193,13 +193,12 @@ TEST(DropUnlistedUndatedTest, DropsOnlyUndatedRowsTheFeedDoesNotList) {
       {"unlisted", "", "/b.epub"},
       {"dated", "u1", "/c.epub"},
   };
-  FeedEntry e;
-  e.id = "listed";
-  EXPECT_TRUE(dropUnlistedUndated(books, {e}));
+  const std::vector<std::string> listed{"listed"};
+  EXPECT_TRUE(dropUnlistedUndated(books, listed));
   ASSERT_EQ(books.size(), 2u);
   EXPECT_EQ(books[0].id, "listed");
   EXPECT_EQ(books[1].id, "dated");
-  EXPECT_FALSE(dropUnlistedUndated(books, {e}));
+  EXPECT_FALSE(dropUnlistedUndated(books, listed));
 }
 
 TEST(SyncedBookTest, UpsertAddsThenReplaces) {
@@ -245,4 +244,25 @@ TEST(OpdsSyncFeedTest, TrimsEntryText) {
   EXPECT_EQ(p.entries()[0].id, "urn:x:1");
   EXPECT_EQ(p.entries()[0].title, "Padded");
   EXPECT_EQ(p.entries()[0].updated, "u1");
+}
+
+TEST(OpdsSyncFeedTest, LongTextKeepsLaterFields) {
+  const std::string longTitle(3000, 't');
+  const std::string longSummary(5000, 's');
+  const std::string xml = "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><id>urn:x:1</id><title>" + longTitle +
+                          "</title><summary>" + longSummary +
+                          "</summary><author><name>A</name></author><updated>u1</updated>"
+                          "<link rel=\"http://opds-spec.org/acquisition\" href=\"/a.epub\" "
+                          "type=\"application/epub+zip\"/></entry></feed>";
+  OpdsSyncFeedParser p;
+  ASSERT_TRUE(p.feed(xml.data(), xml.size()) && p.finish());
+  ASSERT_EQ(p.entries().size(), 1u);
+  EXPECT_EQ(p.entries()[0].title.size(), 1024u);
+  EXPECT_EQ(p.entries()[0].author, "A");
+  EXPECT_EQ(p.entries()[0].updated, "u1");
+}
+
+TEST(PlanBookTest, NoPreviousAndUnknownLengthEmptyCopyRedownloads) {
+  const FeedEntry e = entryWith("u1");
+  EXPECT_EQ(planBook(e, nullptr, "/a.epub", 0, false), BookAction::Redownload);
 }
