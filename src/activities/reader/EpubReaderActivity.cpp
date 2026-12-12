@@ -24,6 +24,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <memory>
 
 #include "../../util/BookmarkFile.h"
 #include "BookFontSystem.h"
@@ -61,6 +62,8 @@
 #include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "sync/AutoSyncRecent.h"
+#include "sync/ReadTimes.h"
 #include "sync/SyncEngine.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
@@ -267,6 +270,9 @@ EpubReaderActivity::~EpubReaderActivity() {
 }
 
 bool EpubReaderActivity::loadBook() {
+  // Taken first: an open that fails still uses up a pending skip.
+  const bool skipSyncOnce = autosync::takeSkipNextSyncOnOpen(bookPath);
+  loansAtLoad = renderer.frameBufferLoanCount();
   auto loadedEpub = makeUniqueNoThrow<Epub>(bookPath, "/.crosspoint");
   if (!loadedEpub) {
     LOG_ERR("ERS", "Failed to allocate EPUB object");
@@ -329,6 +335,9 @@ bool EpubReaderActivity::loadBook() {
                                 (static_cast<uint32_t>(data[8]) << 16) | (static_cast<uint32_t>(data[9]) << 24);
     }
   }
+
+  // Decided once, before the first page.
+  autoOpenSyncPending = autosync::syncOnOpenWanted(skipSyncOnce, bookPath, progressLoaded);
 
   // Only a book with no saved position starts at the text reference; a reader
   // who paged back into spine 0 stays there.
@@ -787,6 +796,13 @@ void EpubReaderActivity::loop() {
   }
 
   rememberBookOnceRendered();
+
+  if (autoOpenSyncPending) {
+    // Still pending while the sync replaces this reader, so render keeps the page blank meanwhile.
+    if (startAutoOpenSync()) return;
+    autoOpenSyncPending = false;
+    requestUpdate();
+  }
 
   // The radio stopped for a chapter build: once the render task has let go of the lock, that page
   // is on screen; once the build tick below has finished the chapter, no parser is left alive and
@@ -1458,13 +1474,36 @@ unsigned long EpubReaderActivity::confirmLongPressThreshold() const {
   }
 }
 
-bool EpubReaderActivity::launchKOReaderSync() {
+void EpubReaderActivity::onExit() {
+  ReaderActivity::onExit();
+  autosync::noteReadingStopped(bookPath);
+  autosync::flushPageTurn();
+}
+
+bool EpubReaderActivity::startAutoOpenSync() {
+  // No page is drawn first, so the book is not remembered yet; the restart after the sync reopens
+  // APP_STATE.openEpubPath.
+  APP_STATE.openEpubPath = bookPath;
+  APP_STATE.saveToFile();
+  {
+    // Like Indexing, the status popup sits over the screen the book was opened from, so it is drawn
+    // before launchKOReaderSync lends the framebuffer, which comes back white. After indexing it is
+    // white already: a half refresh then clears the old screen instead of ghosting it.
+    RenderLock lock;
+    if (renderer.frameBufferLoanCount() != loansAtLoad) renderer.promoteNextRefresh(HalDisplay::HALF_REFRESH);
+    GUI.drawPopup(renderer, tr(STR_AUTO_SYNCING));
+  }
+  return launchKOReaderSync(KOReaderSyncActivity::Mode::AutoOpen);
+}
+
+bool EpubReaderActivity::launchKOReaderSync(const KOReaderSyncActivity::Mode mode) {
   flushReaderSession();
 
   // Without a KOReader server the sync activity only brings the device online
   // and drains that outbox; a failed join exits back to the reader with the
   // events still queued.
   if (!KOREADER_STORE.hasCredentials()) {
+    if (mode == KOReaderSyncActivity::Mode::AutoOpen) return false;
     activityManager.replaceActivity(std::make_unique<KOReaderSyncActivity>(
         renderer, mappedInput, epub->getPath(), getCurrentPosition(), SavedProgressPosition{}, "",
         /*pluginEventsOnly=*/true));
@@ -1477,12 +1516,21 @@ bool EpubReaderActivity::launchKOReaderSync() {
   const int totalPages = section ? section->estimatedTotalPages() : cachedChapterTotalPageCount;
 
   CrossPointPosition localPos = getCurrentPosition();
+  // An AutoOpen sync starts before any page is laid out; the offset loaded from progress.bin then
+  // anchors the position.
+  const bool autoOpenUnlaid = mode == KOReaderSyncActivity::Mode::AutoOpen && !section;
+  if (autoOpenUnlaid && currentSpineIndex == cachedSpineIndex && cachedVisibleTextOffset.has_value()) {
+    localPos.visibleTextOffset = *cachedVisibleTextOffset;
+    localPos.hasVisibleTextOffset = true;
+  }
   SavedProgressPosition localKoPos;
   const int tocIdx = epub->getTocIndexForSpineIndex(currentSpineIndex);
   std::string localChapterName = (tocIdx >= 0) ? epub->getTocItem(tocIdx).title : "";
   const std::string savedEpubPath = epub->getPath();
 
-  if (!saveProgress(currentSpineIndex, currentPage, totalPages)) {
+  // progress.bin already holds the position an AutoOpen sync starts from; saving without a section
+  // would drop its offset.
+  if (!autoOpenUnlaid && !saveProgress(currentSpineIndex, currentPage, totalPages)) {
     LOG_ERR("KOSync", "Aborting sync because current progress could not be saved");
     pendingSyncSaveError = true;
     requestUpdate();
@@ -1517,7 +1565,7 @@ bool EpubReaderActivity::launchKOReaderSync() {
   LOG_DBG("KOSync", "Epub released (heap after: %u)", (unsigned)ESP.getFreeHeap());
 
   activityManager.replaceActivity(std::make_unique<KOReaderSyncActivity>(
-      renderer, mappedInput, savedEpubPath, localPos, std::move(localKoPos), std::move(localChapterName)));
+      renderer, mappedInput, savedEpubPath, localPos, std::move(localKoPos), std::move(localChapterName), false, mode));
   return true;
 }
 
@@ -1711,6 +1759,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     loadFailurePopup.processRender(renderer, mappedInput);
     return;
   }
+  if (autoOpenSyncPending) return;
   ReaderActivity::render(std::move(lock));
 }
 
@@ -2197,7 +2246,9 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                  ? currentPageVisibleOffset
                  : section->getVisibleTextOffsetForPage(static_cast<uint16_t>(currentPage));
   }
-  return EpubReaderUtils::saveProgress(*epub, spineIndex, currentPage, pageCount, offset);
+  if (!EpubReaderUtils::saveProgress(*epub, spineIndex, currentPage, pageCount, offset)) return false;
+  autosync::notePositionSaved(bookPath, spineIndex, currentPage, offset, section.get());
+  return true;
 }
 
 void EpubReaderActivity::rememberCurrentContentOffset() {

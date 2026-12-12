@@ -24,6 +24,9 @@
 #include "components/UiAppHelpers.h"  // list icons for the compare rows
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
+#include "sync/AutoSyncRecent.h"
+#include "sync/AutoSyncWifi.h"
+#include "sync/ReadTimes.h"
 #include "sync/SyncEngine.h"
 #include "util/PluginEvents.h"
 #include "util/PluginHttp.h"
@@ -40,9 +43,10 @@ constexpr fui::ActionId ACTION_ROW = 1;
 KOReaderSyncActivity::KOReaderSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                            const std::string& epubPath, CrossPointPosition localPosition,
                                            SavedProgressPosition localKoPos, std::string localChapterName,
-                                           const bool pluginEventsOnly)
+                                           const bool pluginEventsOnly, const Mode mode)
     : Activity("KOReaderSync", renderer, mappedInput),
       UiAppHost(renderer),
+      mode(mode),
       epubPath(epubPath),
       localChapterName(std::move(localChapterName)),
       localPosition(localPosition),
@@ -83,13 +87,66 @@ void KOReaderSyncActivity::saveProgressAndReturn(int spineIndex, int page) {
     requestUpdate(true);
     return;
   }
+  autosync::noteSynced(epubPath, remoteProgress.timestamp);
   returnToReader();
 }
 
-void KOReaderSyncActivity::returnToReader() { activityManager.goToReader(epubPath); }
+void KOReaderSyncActivity::returnToReader() {
+  if (returnRequested) return;
+  returnRequested = true;
+  activityManager.goToReader(epubPath);
+}
 
 bool KOReaderSyncActivity::smartSyncEnabled() const {
-  return KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART;
+  return isAuto() || KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART;
+}
+
+bool KOReaderSyncActivity::armAutoRequest(const char* stage) const {
+  if (!deadline) return true;
+  const uint32_t remaining = deadline->remaining(millis());
+  if (remaining < MIN_REQUEST_BUDGET_MS) {
+    LOG_INF("KOSync", "Auto sync time budget spent before %s (%u ms left)", stage, static_cast<unsigned>(remaining));
+    return false;
+  }
+  // The HTTP client applies the timeout to each wait in turn (connect, then response headers).
+  KOReaderSyncClient::setRequestTimeout(remaining / 2);
+  return true;
+}
+
+// AutoOpen sends a single GET: no sync extensions and no alternate lookup, which would cost another TLS
+// request on every open. The budget is checked before hashing and the request timeout armed after it.
+bool KOReaderSyncActivity::pullProgressOnly(syncEngine::Pull& pull) const {
+  if (!armAutoRequest("hash")) return false;
+  pull.documentHash = syncEngine::documentId(epubPath);
+  if (pull.documentHash.empty()) return true;
+  if (!armAutoRequest("GET")) return false;
+
+  pull.result = KOReaderSyncClient::getProgress(pull.documentHash, pull.remote);
+  return true;
+}
+
+void KOReaderSyncActivity::startAutoOpen() {
+  deadline.emplace(millis(), autosync::SESSION_BUDGET_MS);
+  {
+    RenderLock lock(*this);
+    state = CONNECTING;
+  }
+  requestUpdateAndWait();
+
+  bool connected = false;
+  {
+    // connectSavedWifi() writes the last-connected SSID to SD; keep the render task off the bus meanwhile.
+    RenderLock lock(*this);
+    connected = autosync::connectSavedWifi(*deadline);
+  }
+  if (!connected) {
+    LOG_INF("KOSync", "Auto sync: no saved network joined, back to reader");
+    returnToReader();
+    return;
+  }
+
+  wifiActivated = true;
+  onWifiSelectionComplete(true);
 }
 
 void KOReaderSyncActivity::markAutoReturn() { autoReturnAt = millis() + AUTO_RETURN_DELAY_MS; }
@@ -152,12 +209,21 @@ void KOReaderSyncActivity::performSync() {
   requestUpdateAndWait();
 
   syncEngine::Pull pull;
+  bool withinBudget = true;
   {
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(renderer);
 #endif
-    pull = syncEngine::pull(epubPath, smartSyncEnabled());
+    if (isAuto()) {
+      withinBudget = pullProgressOnly(pull);
+    } else {
+      pull = syncEngine::pull(epubPath, smartSyncEnabled());
+    }
+  }
+  if (!withinBudget) {
+    returnToReader();
+    return;
   }
   documentHash = pull.documentHash;
   if (documentHash.empty() || !pull.extensionsSynced) {
@@ -178,7 +244,21 @@ void KOReaderSyncActivity::performSync() {
   LOG_DBG("KOSync", "Remote: result=%d doc=%s local=%.6f remote=%.6f xpath=%s", result, documentHash.c_str(),
           localProgress.percentage, remoteProgress.percentage, remoteProgress.progress.c_str());
 
+  // Sync On Open: the latest read wins, decided by time rather than by which position is further. A book
+  // with no read times yet is decided once by the smart comparison below, which records them.
+  const std::optional<autosync::ReadTimes> readTimes =
+      isAuto() ? autosync::loadReadTimes(epubPath) : std::optional<autosync::ReadTimes>();
+  const int64_t remoteTs = result == KOReaderSyncClient::OK ? remoteProgress.timestamp : 0;
+  std::optional<autosync::ProgressAction> autoAction;
+  if (readTimes && autosync::canDecideProgress(*readTimes, result == KOReaderSyncClient::OK)) {
+    autoAction = autosync::decideProgress(*readTimes, remoteTs);
+  }
+
   if (result == KOReaderSyncClient::NOT_FOUND) {
+    if (autoAction && *autoAction != autosync::ProgressAction::Push) {
+      completeAlreadySynced();
+      return;
+    }
     if (smartSyncEnabled()) {
       LOG_DBG("KOSync", "Smart sync: no remote progress found for known document hashes; uploading local %.6f",
               localProgress.percentage);
@@ -254,6 +334,22 @@ void KOReaderSyncActivity::performSync() {
     }
   }
 
+  if (autoAction) {
+    LOG_DBG("KOSync", "Auto decision: %d (remote timestamp %lld)", static_cast<int>(*autoAction),
+            static_cast<long long>(remoteProgress.timestamp));
+    switch (*autoAction) {
+      case autosync::ProgressAction::Apply:
+        saveProgressAndReturn(remotePosition.spineIndex, remotePosition.pageNumber);
+        return;
+      case autosync::ProgressAction::Push:
+        performUpload();
+        return;
+      case autosync::ProgressAction::None:
+        completeAlreadySynced();
+        return;
+    }
+  }
+
   const ProgressComparison comparison =
       compareProgress(localPosition, localProgress.percentage, remotePosition, remoteProgress.percentage);
   if (smartSyncEnabled()) {
@@ -262,6 +358,7 @@ void KOReaderSyncActivity::performSync() {
             remoteProgress.progress.c_str(), remotePosition.spineIndex, remotePosition.pageNumber);
     switch (comparison) {
       case ProgressComparison::Synchronized:
+        autosync::noteSynced(epubPath, remoteProgress.timestamp);
         completeAlreadySynced();
         return;
       case ProgressComparison::LocalAhead:
@@ -287,6 +384,10 @@ void KOReaderSyncActivity::performSync() {
 }
 
 void KOReaderSyncActivity::performUpload() {
+  if (!armAutoRequest("PUT")) {
+    returnToReader();
+    return;
+  }
   {
     RenderLock lock(*this);
     state = UPLOADING;
@@ -307,10 +408,11 @@ void KOReaderSyncActivity::performUpload() {
   epub.reset();
 
   KOReaderSyncClient::Error result;
+  int64_t serverTs = 0;
   {
     // Restore power-save before esp_wifi_stop below; set_ps on a stopped radio fails.
     WifiPowerSaveGuard psGuard;
-    result = syncEngine::push(progress);
+    result = syncEngine::push(progress, &serverTs);
   }
 
   // Drop the radio while user reads the result; full teardown happens at silent reboot.
@@ -325,6 +427,7 @@ void KOReaderSyncActivity::performUpload() {
     requestUpdate();
     return;
   }
+  autosync::noteSynced(epubPath, serverTs);
 
   {
     RenderLock lock(*this);
@@ -349,6 +452,11 @@ void KOReaderSyncActivity::onEnter() {
     return;
   }
 
+  if (isAuto()) {
+    startAutoOpen();
+    return;
+  }
+
   // Past this point every path uses WiFi.
   wifiActivated = true;
 
@@ -368,10 +476,19 @@ void KOReaderSyncActivity::onEnter() {
 void KOReaderSyncActivity::onExit() {
   Activity::onExit();
 
+  if (isAuto()) {
+    autosync::skipNextSyncOnOpen(epubPath);
+    KOReaderSyncClient::setRequestTimeout(0);
+  }
+
   if (wifiActivated) {
     WiFi.disconnect(false);
     delay(30);
-    silentRestartToReader();
+    if (isAuto()) {
+      silentRestartToReaderBehindPopup();
+    } else {
+      silentRestartToReader();
+    }
   }
 }
 
@@ -550,6 +667,9 @@ void KOReaderSyncActivity::buildResultScreen(UiScreen& screen) {
 }
 
 void KOReaderSyncActivity::render(RenderLock&&) {
+  // The reader drew the AutoOpen status popup before lending the framebuffer; the panel keeps it.
+  if (isAuto()) return;
+
   renderer.clearScreen();
 
   Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
@@ -620,6 +740,13 @@ void KOReaderSyncActivity::render(RenderLock&&) {
 }
 
 void KOReaderSyncActivity::loop() {
+  if (isAuto()) {
+    // Every AutoOpen path finishes inside onEnter(); whatever state is left here ends the session.
+    LOG_INF("KOSync", "Auto sync done: state=%d %s", static_cast<int>(state), statusMessage.c_str());
+    returnToReader();
+    return;
+  }
+
   if (state == NO_CREDENTIALS || state == SYNC_FAILED || state == UPLOAD_COMPLETE || state == SYNC_COMPLETE) {
     if (autoReturnAt != 0 && millis() >= autoReturnAt) {
       returnToReader();

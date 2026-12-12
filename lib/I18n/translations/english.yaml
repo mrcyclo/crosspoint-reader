@@ -690,3 +690,8 @@ STR_TAPS_AND_GESTURES: "Taps and gestures"
 STR_PAGE_TURN_LONG_PRESS: "Page turn long press"
 
 STR_POWER_DOUBLE_CLICK: "Double click"
+
+STR_SYNC_ON_OPEN: "Sync On Open"
+STR_SYNC_AGAIN_AFTER: "Sync Again After"
+STR_IMMEDIATELY: "Immediately"
+STR_AUTO_SYNCING: "Syncing progress..."

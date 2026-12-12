@@ -11,6 +11,7 @@
 #include "KOReaderXPath.h"
 
 int KOReaderSyncClient::lastHttpCode = 0;
+uint32_t KOReaderSyncClient::requestTimeoutMs = 0;
 
 namespace {
 // Device identifier for CrossPoint reader
@@ -141,6 +142,9 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
 
   freeink::SecureHttpClient http;
   http.setInsecure();
+  if (requestTimeoutMs != 0) {
+    http.setTimeout(requestTimeoutMs);
+  }
   if (!http.begin(url)) {
     LOG_ERR("KOSync", "Bad URL: %s", url.c_str());
     return NETWORK_ERROR;
@@ -214,8 +218,10 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   return SERVER_ERROR;
 }
 
-KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgress& progress) {
+KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgress& progress,
+                                                             int64_t* serverTimestamp) {
   lastHttpCode = 0;
+  if (serverTimestamp) *serverTimestamp = 0;
   if (!KOREADER_STORE.hasCredentials()) {
     LOG_DBG("KOSync", "No credentials configured");
     return NO_CREDENTIALS;
@@ -277,6 +283,9 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
 
   freeink::SecureHttpClient http;
   http.setInsecure();
+  if (requestTimeoutMs != 0) {
+    http.setTimeout(requestTimeoutMs);
+  }
   if (!http.begin(url)) {
     LOG_ERR("KOSync", "Bad URL: %s", url.c_str());
     return NETWORK_ERROR;
@@ -285,6 +294,10 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   applyAuthHeaders(http);
   http.addHeader("Content-Type", "application/json");
   const int httpCode = http.sendRequest("PUT", body);
+  if (serverTimestamp && httpCode >= 200 && httpCode < 300) {
+    JsonDocument response;
+    if (!deserializeJson(response, http.getString().c_str())) *serverTimestamp = response["timestamp"] | int64_t{0};
+  }
   http.end();
   lastHttpCode = httpCode;
 

@@ -1,4 +1,5 @@
 #pragma once
+#include <AutoSyncCore.h>
 #include <Epub.h>
 
 #include <functional>
@@ -9,6 +10,10 @@
 #include "ProgressMapper.h"
 #include "activities/Activity.h"
 #include "components/UiAppHost.h"
+
+namespace syncEngine {
+struct Pull;
+}
 
 /**
  * Activity for syncing reading progress with KOReader sync server.
@@ -22,9 +27,12 @@
  */
 class KOReaderSyncActivity final : public Activity, private UiAppHost {
  public:
+  // AutoOpen: no prompts, saved networks only, bounded by autosync::SESSION_BUDGET_MS.
+  enum class Mode { Manual, AutoOpen };
+
   explicit KOReaderSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& epubPath,
                                 CrossPointPosition localPosition, SavedProgressPosition localKoPos,
-                                std::string localChapterName, const bool pluginEventsOnly = false);
+                                std::string localChapterName, bool pluginEventsOnly = false, Mode mode = Mode::Manual);
 
   void onEnter() override;
   void onExit() override;
@@ -47,6 +55,9 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
   };
 
   std::shared_ptr<Epub> epub;  // null until lazy-loaded after TLS in performSync()
+  Mode mode;
+  std::optional<autosync::Deadline> deadline;
+  bool returnRequested = false;
   std::string epubPath;
   std::string localChapterName;
   CrossPointPosition localPosition;
@@ -69,6 +80,7 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
   // Timed return for successful smart-sync terminal states.
   unsigned long autoReturnAt = 0;
   static constexpr unsigned long AUTO_RETURN_DELAY_MS = 1200;
+  static constexpr uint32_t MIN_REQUEST_BUDGET_MS = 500;
 
   // Tracks whether this session activated WiFi. Set in onEnter past the credentials
   // check; checked in onExit to decide whether to silent-reboot. Can't rely on
@@ -89,6 +101,12 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
   void ensureEpubLoaded();
   void saveProgressAndReturn(int spineIndex, int page);
   void returnToReader();
+  bool isAuto() const { return mode == Mode::AutoOpen; }
+  void startAutoOpen();
+  // Caps the next request's waits to the session time left; false when too little is left to try.
+  bool armAutoRequest(const char* stage) const;
+  // False when the time budget ran out before the request.
+  bool pullProgressOnly(syncEngine::Pull& pull) const;
 
   // The UiAppHost app hosts the interactive states (SHOWING_RESULT compare
   // rows and the NO_REMOTE_PROGRESS upload prompt) so they get themed

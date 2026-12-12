@@ -112,9 +112,10 @@ class KOReaderSyncClient {
   /**
    * Update reading progress for a document.
    * @param progress The progress data to upload
+   * @param serverTimestamp Output when not null: the response's "timestamp", 0 when it has none
    * @return OK on success, error code on failure
    */
-  static Error updateProgress(const KOReaderProgress& progress);
+  static Error updateProgress(const KOReaderProgress& progress, int64_t* serverTimestamp = nullptr);
 
   /**
    * Get human-readable error message.
@@ -123,4 +124,12 @@ class KOReaderSyncClient {
 
   /** HTTP status code from the last request (for diagnostics). */
   static int lastHttpCode;
+
+  /**
+   * Per-wait timeout for the progress requests that follow; 0 restores the HTTP client default.
+   */
+  static void setRequestTimeout(uint32_t ms) { requestTimeoutMs = ms; }
+
+ private:
+  static uint32_t requestTimeoutMs;
 };

@@ -9,6 +9,7 @@
 #include <optional>
 #include <utility>
 
+#include "ReadTimes.h"
 #include "SyncEngine.h"
 
 namespace {
@@ -113,15 +114,24 @@ void syncEngine::syncOnSleep() {
     LOG_ERR("SYNC", "Sync on sleep: stopped before progress");
     return;
   }
-  // Never move the server backwards without the user: a further remote position waits for a manual sync.
-  const bool upload = remote.result == KOReaderSyncClient::NOT_FOUND ||
-                      (remote.result == KOReaderSyncClient::OK && progress.percentage >= remote.remote.percentage);
-  if (!upload) {
-    LOG_INF("SYNC", "Sync on sleep: progress not uploaded (result=%d remote=%.4f local=%.4f)", remote.result,
-            remote.remote.percentage, progress.percentage);
+  // The latest read wins: upload only page turns made since the last sync, and only when the server
+  // has not received a later position meanwhile. See autosync::shouldPushOnSleep.
+  const bool pulled = remote.result == KOReaderSyncClient::NOT_FOUND || remote.result == KOReaderSyncClient::OK;
+  const bool serverHasPosition = remote.result == KOReaderSyncClient::OK;
+  const std::optional<autosync::ReadTimes> record = autosync::loadReadTimes(book.path);
+  const autosync::ReadTimes times = record.value_or(autosync::ReadTimes{});
+  const int64_t remoteTs = serverHasPosition ? remote.remote.timestamp : 0;
+  const bool upload =
+      autosync::shouldPushOnSleep({record, serverHasPosition, remoteTs, progress.percentage, remote.remote.percentage});
+  if (!pulled || !upload) {
+    LOG_INF("SYNC", "Sync on sleep: progress not uploaded (result=%d turn=%lld synced=%lld remote=%lld)", remote.result,
+            static_cast<long long>(times.turnAt), static_cast<long long>(times.syncedTurnAt),
+            static_cast<long long>(remoteTs));
     return;
   }
   progress.document = remote.documentHash;
-  const KOReaderSyncClient::Error result = push(progress);
+  int64_t serverTs = 0;
+  const KOReaderSyncClient::Error result = push(progress, &serverTs);
+  if (result == KOReaderSyncClient::OK) autosync::noteSynced(book.path, serverTs);
   LOG_INF("SYNC", "Sync on sleep: progress upload result=%d", result);
 }

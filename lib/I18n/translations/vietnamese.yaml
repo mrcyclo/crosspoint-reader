@@ -686,3 +686,8 @@ STR_TAPS_AND_GESTURES: "Chạm và cử chỉ"
 STR_PAGE_TURN_LONG_PRESS: "Nhấn giữ để lật trang"
 
 STR_POWER_DOUBLE_CLICK: "Nhấn đúp"
+
+STR_SYNC_ON_OPEN: "Đồng bộ khi mở sách"
+STR_SYNC_AGAIN_AFTER: "Đồng bộ lại sau"
+STR_IMMEDIATELY: "Ngay lập tức"
+STR_AUTO_SYNCING: "Đang đồng bộ tiến độ..."

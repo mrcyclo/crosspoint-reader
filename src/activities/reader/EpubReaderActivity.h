@@ -15,6 +15,7 @@
 #include "ChapterPosition.h"
 #include "ClipSelectionActivity.h"
 #include "EpubReaderMenuActivity.h"
+#include "KOReaderSyncActivity.h"
 #include "LinkNoteTitle.h"
 #include "ProgressMapper.h"
 #include "ReaderActivity.h"
@@ -226,7 +227,14 @@ class EpubReaderActivity final : public ReaderActivity {
   int clippingAtPoint(const Page& page, int x, int y) const;
   void openClippings();
   void applyProgressChange(const ProgressChangeResult& progress);
-  bool launchKOReaderSync();
+  bool launchKOReaderSync(KOReaderSyncActivity::Mode mode = KOReaderSyncActivity::Mode::Manual);
+  // From the first loop when loadBook decided a sync: draws the status popup and launches it.
+  bool startAutoOpenSync();
+  // Set by loadBook when Sync On Open will run: nothing is drawn until it starts, and the page renders
+  // normally if it cannot start.
+  bool autoOpenSyncPending = false;
+  // frameBufferLoanCount() when loadBook started: a later count means a loan whitened the framebuffer.
+  uint32_t loansAtLoad = 0;
   unsigned long confirmLongPressThreshold() const;
   void toggleAutoPageTurn(uint8_t selectedPageTurnOption);
   void loadCachedBookmarks();
@@ -274,6 +282,7 @@ class EpubReaderActivity final : public ReaderActivity {
       : ReaderActivity("EpubReader", renderer, mappedInput, std::move(bookPath), allowFastInitialRefresh) {}
   ~EpubReaderActivity() override;
 
+  void onExit() override;
   void loop() override;
   void prepareForSleep() override;
   void render(RenderLock&& lock) override;
