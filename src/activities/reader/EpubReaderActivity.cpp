@@ -270,6 +270,8 @@ EpubReaderActivity::~EpubReaderActivity() {
 }
 
 bool EpubReaderActivity::loadBook() {
+  // Taken first: an open that fails still uses up a pending skip.
+  const bool skipSyncOnce = autosync::takeSkipNextSyncOnOpen(bookPath);
   loansAtLoad = renderer.frameBufferLoanCount();
   auto loadedEpub = makeUniqueNoThrow<Epub>(bookPath, "/.crosspoint");
   if (!loadedEpub) {
@@ -334,8 +336,8 @@ bool EpubReaderActivity::loadBook() {
     }
   }
 
-  // Decided once, before the first page; this open uses up a pending skip.
-  autoOpenSyncPending = autosync::syncOnOpenWanted(autosync::takeSkipNextSyncOnOpen(), bookPath, progressLoaded);
+  // Decided once, before the first page.
+  autoOpenSyncPending = autosync::syncOnOpenWanted(skipSyncOnce, bookPath, progressLoaded);
 
   // Only a book with no saved position starts at the text reference; a reader
   // who paged back into spine 0 stays there.
