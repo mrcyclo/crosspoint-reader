@@ -248,9 +248,10 @@ void KOReaderSyncActivity::performSync() {
   // with no read times yet is decided once by the smart comparison below, which records them.
   const std::optional<autosync::ReadTimes> readTimes =
       isAuto() ? autosync::loadReadTimes(epubPath) : std::optional<autosync::ReadTimes>();
+  const int64_t remoteTs = result == KOReaderSyncClient::OK ? remoteProgress.timestamp : 0;
   std::optional<autosync::ProgressAction> autoAction;
-  if (readTimes) {
-    autoAction = autosync::decideProgress(*readTimes, result == KOReaderSyncClient::OK ? remoteProgress.timestamp : 0);
+  if (readTimes && autosync::canDecideProgress(*readTimes, result == KOReaderSyncClient::OK)) {
+    autoAction = autosync::decideProgress(*readTimes, remoteTs);
   }
 
   if (result == KOReaderSyncClient::NOT_FOUND) {

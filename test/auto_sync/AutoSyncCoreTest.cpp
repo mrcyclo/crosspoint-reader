@@ -112,6 +112,23 @@ TEST(ProgressDecisionTest, AnEmptyServerAfterAResetKeepsTheDevicePosition) {
   EXPECT_EQ(decideProgress({200, 200, 600}, 0), ProgressAction::None);
 }
 
+TEST(ProgressDecisionTest, ARecordNeverSyncedDefersToAServerPosition) {
+  EXPECT_FALSE(canDecideProgress({200, 0, 0}, true));
+}
+
+TEST(ProgressDecisionTest, ARecordNeverSyncedDecidesWhenTheServerHasNone) {
+  EXPECT_TRUE(canDecideProgress({200, 0, 0}, false));
+}
+
+TEST(ProgressDecisionTest, ASyncedRecordDecides) {
+  EXPECT_TRUE(canDecideProgress({200, 100, 500}, true));
+  EXPECT_TRUE(canDecideProgress({100, 100, 0}, true));
+}
+
+TEST(ProgressDecisionTest, AnUploadWithoutTimestampBeforeAnyTurnLeavesTheRecordUndecided) {
+  EXPECT_FALSE(canDecideProgress(withSync({}, 0), true));
+}
+
 TEST(ReadTimesTest, PageTurnTakesTheNewStamp) {
   const ReadTimes t = withPageTurn({100, 100, 500}, 200);
   EXPECT_EQ(t.turnAt, 200);

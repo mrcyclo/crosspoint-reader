@@ -3,10 +3,11 @@
 #include <AutoSyncCore.h>
 #include <Fnv1a.h>
 #include <KOReaderCredentialStore.h>
-#include <TrustedTime.h>
 #include <esp_attr.h>
 
 #include <cstdint>
+
+#include "ReadingSessionLog.h"
 
 namespace autosync {
 namespace {
@@ -26,7 +27,7 @@ uint32_t pathHash(const std::string& bookPath) { return fnv1a::hash(bookPath.dat
 }  // namespace
 
 void noteReadingStopped(const std::string& bookPath) {
-  const int64_t now = trustedtime::trustedNow();
+  const int64_t now = readingSessionLog::clockNow();
   if (now == 0 || bookPath.empty()) {
     lastRead.magic = 0;
     return;
@@ -38,7 +39,7 @@ void noteReadingStopped(const std::string& bookPath) {
 
 bool bookReadRecently(const std::string& bookPath, const uint32_t windowSeconds) {
   if (lastRead.magic != LAST_READ_MAGIC || lastRead.pathHash != pathHash(bookPath)) return false;
-  return readRecently(trustedtime::trustedNow(), lastRead.stoppedAt, windowSeconds);
+  return readRecently(readingSessionLog::clockNow(), lastRead.stoppedAt, windowSeconds);
 }
 
 void skipNextSyncOnOpen() { skipNextOpen = true; }

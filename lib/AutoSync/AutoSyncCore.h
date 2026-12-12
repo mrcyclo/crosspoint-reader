@@ -73,6 +73,9 @@ enum class ProgressAction { None, Apply, Push };
 // received after this device's last sync and after its last page turn is applied; otherwise page
 // turns since the last sync are pushed. The two clocks are compared only when both sides changed.
 ProgressAction decideProgress(const ReadTimes& times, int64_t remoteTs);
+// Until a sync has covered this record, its stamps say nothing about a position the server already
+// holds (a cleared cache restarts the book from its first page), so the caller compares positions instead.
+bool canDecideProgress(const ReadTimes& times, bool serverHasPosition);
 
 // A reading session turned pages at `turnAt`. A clock restored behind an earlier stamp after power loss
 // must still count as a newer turn, so the stamp never goes back.

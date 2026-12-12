@@ -1,6 +1,7 @@
 #include "LibrarySyncActivity.h"
 
 #include <Arduino.h>
+#include <Epub.h>
 #include <FetchOrigin.h>
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
@@ -315,11 +316,15 @@ bool LibrarySyncActivity::downloadBook(const Job& job) {
     Storage.remove(staged.c_str());
     return false;
   }
+  // The cache folder is named after the file's size and date, so it is found before the file changes.
+  const std::string oldCache =
+      Storage.exists(job.dest.c_str()) ? Epub::makeCachePath(job.dest, "/.crosspoint", job.dest) : "";
   if (!Storage.replaceFile(staged.c_str(), job.dest.c_str())) {
     LOG_ERR("SYNC", "Could not move download into place: %s", job.dest.c_str());
     Storage.remove(staged.c_str());
     return false;
   }
+  if (!oldCache.empty() && Storage.exists(oldCache.c_str())) Storage.removeDir(oldCache.c_str());
   clearBookCache(job.dest);
   return true;
 }
