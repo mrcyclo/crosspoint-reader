@@ -148,3 +148,57 @@ TEST(ReadTimesTest, SyncCoversTurnsAndKeepsAKnownStamp) {
   EXPECT_EQ(synced.serverTs, 600);
   EXPECT_EQ(withSync({300, 100, 500}, 0).serverTs, 500);
 }
+
+TEST(ShouldPushOnSleepTest, NoRecordAndNoServerPositionPushes) {
+  EXPECT_TRUE(shouldPushOnSleep({std::nullopt, false, 0, 0.1f, 0.0f}));
+}
+
+TEST(ShouldPushOnSleepTest, NoRecordComparesPositionsWhenServerHasOne) {
+  EXPECT_TRUE(shouldPushOnSleep({std::nullopt, true, 100, 0.5f, 0.4f}));
+  EXPECT_FALSE(shouldPushOnSleep({std::nullopt, true, 100, 0.3f, 0.4f}));
+}
+
+TEST(ShouldPushOnSleepTest, RecordWithoutTurnsAndNoServerPositionStays) {
+  const ReadTimes synced{100, 100, 50};
+  EXPECT_FALSE(shouldPushOnSleep({synced, false, 0, 0.5f, 0.0f}));
+}
+
+TEST(ShouldPushOnSleepTest, RecordDecidesByTime) {
+  const ReadTimes turned{200, 100, 50};
+  EXPECT_TRUE(shouldPushOnSleep({turned, true, 50, 0.1f, 0.9f}));
+  EXPECT_FALSE(shouldPushOnSleep({turned, true, 300, 0.9f, 0.1f}));
+}
+
+TEST(ShouldPushOnSleepTest, RecordNotCoveredBySyncComparesPositions) {
+  const ReadTimes turnedOnly{200, 0, 0};
+  EXPECT_TRUE(shouldPushOnSleep({turnedOnly, true, 300, 0.5f, 0.4f}));
+  EXPECT_FALSE(shouldPushOnSleep({turnedOnly, true, 300, 0.3f, 0.4f}));
+}
+
+TEST(IsPageTurnTest, OtherChapterTurns) { EXPECT_TRUE(isPageTurn({1, 3, 100, 200}, {2, 0, 0, 50})); }
+
+TEST(IsPageTurnTest, NextAndPreviousPagesTurn) {
+  EXPECT_TRUE(isPageTurn({1, 3, 100, 200}, {1, 4, 200, 300}));
+  EXPECT_TRUE(isPageTurn({1, 3, 100, 200}, {1, 2, 0, 100}));
+}
+
+TEST(IsPageTurnTest, RelaidPageShowingTheLastStartDoesNotTurn) {
+  EXPECT_FALSE(isPageTurn({1, 3, 100, 200}, {1, 5, 90, 140}));
+  EXPECT_FALSE(isPageTurn({1, 3, 100, 200}, {1, 2, 60, std::nullopt}));
+  EXPECT_FALSE(isPageTurn({1, 3, 100, 200}, {1, 3, 100, 200}));
+}
+
+TEST(IsPageTurnTest, WithoutOffsetsComparesPages) {
+  EXPECT_TRUE(isPageTurn({1, 3, std::nullopt, std::nullopt}, {1, 4, 200, 300}));
+  EXPECT_FALSE(isPageTurn({1, 3, std::nullopt, std::nullopt}, {1, 3, std::nullopt, std::nullopt}));
+}
+
+TEST(IsPageTurnTest, MixedOffsetsComparePages) {
+  EXPECT_TRUE(isPageTurn({1, 3, 100, 200}, {1, 4, std::nullopt, std::nullopt}));
+  EXPECT_FALSE(isPageTurn({1, 3, std::nullopt, std::nullopt}, {1, 3, 100, 200}));
+}
+
+TEST(IsPageTurnTest, LeavingAnImageOnlyPageTurns) {
+  EXPECT_TRUE(isPageTurn({1, 0, 0, 0}, {1, 1, 0, 120}));
+  EXPECT_FALSE(isPageTurn({1, 0, 0, 0}, {1, 0, 0, 0}));
+}

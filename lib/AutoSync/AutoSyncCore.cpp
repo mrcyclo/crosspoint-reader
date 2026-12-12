@@ -36,4 +36,20 @@ ReadTimes withSync(ReadTimes times, const int64_t serverTs) {
   return times;
 }
 
+bool shouldPushOnSleep(const SleepPushContext& ctx) {
+  if (!ctx.times && !ctx.serverHasPosition) return true;
+  const ReadTimes record = ctx.times.value_or(ReadTimes{});
+  if (!canDecideProgress(record, ctx.serverHasPosition)) return ctx.localPercentage > ctx.remotePercentage;
+  return decideProgress(record, ctx.remoteTs) == ProgressAction::Push;
+}
+
+bool isPageTurn(const PagePosition& last, const PagePosition& now) {
+  if (last.spineIndex != now.spineIndex) return true;
+  if (!last.start || !now.start) return last.page != now.page;
+  // An image-only page has no text, so it begins where the next page does.
+  if (last.end && *last.end == *last.start) return last.page != now.page;
+  const bool showsLastStart = *now.start <= *last.start && (!now.end || *last.start < *now.end);
+  return !showsLastStart;
+}
+
 }  // namespace autosync

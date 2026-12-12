@@ -2245,7 +2245,7 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                  : section->getVisibleTextOffsetForPage(static_cast<uint16_t>(currentPage));
   }
   if (!EpubReaderUtils::saveProgress(*epub, spineIndex, currentPage, pageCount, offset)) return false;
-  autosync::notePositionSaved(bookPath, spineIndex, currentPage);
+  autosync::notePositionSaved(bookPath, spineIndex, currentPage, offset, section.get());
   return true;
 }
 
