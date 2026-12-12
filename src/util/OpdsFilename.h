@@ -22,6 +22,12 @@ enum class OpdsFilenameFormat : uint8_t {
 // Pure: no I/O, no globals.
 std::string opdsBookFilename(const std::string& author, const std::string& title, OpdsFilenameFormat format);
 
+// Full SD path for a downloaded OPDS book: SETTINGS.opdsDownloadFolder (created
+// on demand, SD root when empty or uncreatable) plus opdsBookFilename() in
+// SETTINGS.opdsFilenameFormat. Defined in OpdsDownloadPath.cpp so the pure
+// helper above stays linkable by the native test.
+std::string opdsDownloadPath(const std::string& author, const std::string& title);
+
 // Sanitized on-disk name (always ending ".epub") taken from a download
 // response: the Content-Disposition filename* (RFC 5987) or filename
 // parameter, else the URL's last path segment when it ends in ".epub".
