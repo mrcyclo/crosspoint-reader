@@ -226,8 +226,8 @@ bool dropUnlistedUndated(std::vector<SyncedBook>& books, const std::vector<std::
   return true;
 }
 
-BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const std::string& destPath,
-                    const std::optional<size_t> destSize, const bool previousExists) {
+BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const std::optional<size_t> destSize,
+                    const bool previousExists) {
   if (!previous) {
     if (!destSize) return BookAction::Skip;
     // Without a length only an empty copy is known to be wrong, and a download wipes the reading position.
@@ -235,7 +235,6 @@ BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const st
     return *destSize == entry.length ? BookAction::Adopt : BookAction::Redownload;
   }
   if (!previousExists) return BookAction::Forget;
-  if (previous->path != destPath) return BookAction::MoveAndRedownload;
   // Recorded by the OPDS browser when it downloaded the book, before any sync knew the book's date:
   // the copy is current unless the feed lists another size.
   if (previous->updated.empty()) {
