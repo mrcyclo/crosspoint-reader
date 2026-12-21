@@ -21,4 +21,8 @@ bool takeSkipNextSyncOnOpen(const std::string& bookPath);
 // start, so the skip window does not hold its sync back.
 bool syncOnOpenWanted(bool skipOnce, const std::string& bookPath, bool hasPosition);
 
+// Joins a saved network the way sleep does, for up to about 20 seconds plus a scan. Defined in main.cpp;
+// on failure the caller turns Wi-Fi off. Reads the Wi-Fi store on SD: hold a RenderLock around the call.
+bool joinSavedWifi();
+
 }  // namespace autosync

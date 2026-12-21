@@ -12,23 +12,18 @@
 #include <OpdsTransport.h>
 #include <WiFi.h>
 
+#include <algorithm>
 #include <cstdio>
 
-#include "ClippingStore.h"
-#include "CrossPointSettings.h"
-#include "CrossPointState.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
-#include "RecentBooksStore.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
 #include "sync/SyncBooksState.h"
-#include "sync/SyncEngine.h"
 #include "util/BookCacheUtils.h"
-#include "util/BookmarkUtil.h"
 #include "util/OpdsFeedError.h"
 #include "util/OpdsFilename.h"
 #include "util/UrlUtils.h"
@@ -229,23 +224,23 @@ void LibrarySyncActivity::planEntry(const autosync::FeedEntry& entry) {
   if (previous && previous->updated.empty()) {
     listedUndated.push_back(entry.id);
   }
-  // A server-named download is named by the response, so its path cannot be worked out from the
-  // feed: a tracked one stays where it was recorded.
-  const bool serverNamed =
-      static_cast<OpdsFilenameFormat>(SETTINGS.opdsFilenameFormat) == OpdsFilenameFormat::ServerFilename;
-  const std::string dest = serverNamed && previous ? previous->path : opdsDownloadPath(entry.author, entry.title);
+  // A tracked book stays in its file even when the feed renames it: its highlights, bookmarks and cache
+  // are stored under that path.
+  const std::string dest = previous ? previous->path : opdsDownloadPath(entry.author, entry.title);
   if (!autosync::tsvSafe(entry.id) || !autosync::tsvSafe(entry.updated) || !autosync::tsvSafe(dest)) {
     LOG_ERR("SYNC", "Unstorable entry skipped: %s", entry.id.c_str());
     ++failed;
     return;
   }
 
-  const std::string previousPath = previous ? previous->path : std::string();
   // Only a book with no dated row is compared by size.
   const bool needsSize = !previous || previous->updated.empty();
   const std::optional<size_t> destSize = needsSize ? fileSize(dest) : std::nullopt;
-  const bool previousExists = previous && Storage.exists(previousPath.c_str());
-  const autosync::BookAction action = autosync::planBook(entry, previous, dest, destSize, previousExists);
+  const bool previousExists = previous && Storage.exists(dest.c_str());
+  const bool destTracked =
+      !previous &&
+      std::any_of(synced.begin(), synced.end(), [&](const autosync::SyncedBook& book) { return book.path == dest; });
+  const autosync::BookAction action = autosync::planBook(entry, previous, destSize, previousExists, destTracked);
   switch (action) {
     case autosync::BookAction::Skip:
       break;
@@ -257,11 +252,10 @@ void LibrarySyncActivity::planEntry(const autosync::FeedEntry& entry) {
       autosync::forgetSyncedBook(synced, entry.id);
       stateChanged = true;
       break;
-    case autosync::BookAction::Redownload:
-    case autosync::BookAction::MoveAndRedownload: {
+    case autosync::BookAction::Redownload: {
       autosync::FeedEntry kept = entry;
       std::string().swap(kept.author);  // only named the file; jobs stay in memory until the last download
-      jobs.push_back({std::move(kept), action, dest, previousPath});
+      jobs.push_back({std::move(kept), dest});
       break;
     }
   }
@@ -286,9 +280,6 @@ void LibrarySyncActivity::runNextJob() {
   }
   requestUpdateAndWait();
 
-  if (job.action == autosync::BookAction::MoveAndRedownload) {
-    moveToDest(job);
-  }
   const bool ok = downloadBook(job);
   ++nextJob;
   if (cancelRequested) return;
@@ -300,53 +291,6 @@ void LibrarySyncActivity::runNextJob() {
   ++updated;
   autosync::upsertSyncedBook(synced, entry.id, entry.updated, job.dest);
   autosync::saveSyncState(synced);
-}
-
-// Highlights and bookmarks are stored under the book's path: moving the old copy first keeps them, and
-// the download then replaces it in place. The cache moves too, so a failed download leaves the book
-// readable where it was, at the new path. When the move cannot happen the old copy stays: a name the
-// card already holds can be the same file, as FAT ignores case, and deleting it would delete the download.
-void LibrarySyncActivity::moveToDest(const Job& job) {
-  const std::string& from = job.previousPath;
-  const std::string& to = job.dest;
-  if (!Storage.exists(from.c_str()) || Storage.exists(to.c_str())) return;
-  const std::string oldCache = Epub::findCachePath(from, "/.crosspoint");
-  if (!ClippingStore::moveBook(from, to)) {
-    LOG_ERR("SYNC", "Could not move %s -> %s", from.c_str(), to.c_str());
-    return;
-  }
-
-  // A rename keeps the file's size and date, which name the cache folder along with the path.
-  const std::string newCache = Epub::makeCachePath(to, "/.crosspoint", to);
-  bool cacheMoved = false;
-  if (Storage.exists(oldCache.c_str())) {
-    cacheMoved = Storage.rename(oldCache.c_str(), newCache.c_str());
-    if (!cacheMoved) LOG_ERR("SYNC", "Could not move cache %s -> %s", oldCache.c_str(), newCache.c_str());
-  }
-  // A protected book does not open without its key, and sync reads the plugin metadata next to the book.
-  for (const char* sidecar : {".key", ".rights", ".meta.json"}) {
-    const std::string source = from + sidecar;
-    if (Storage.exists(source.c_str()) && !Storage.rename(source.c_str(), (to + sidecar).c_str())) {
-      LOG_ERR("SYNC", "Could not move %s", source.c_str());
-    }
-  }
-  const std::string oldBookmarks = BookmarkUtil::getBookmarkPath(from);
-  if (Storage.exists(oldBookmarks.c_str()) &&
-      !Storage.rename(oldBookmarks.c_str(), BookmarkUtil::getBookmarkPath(to).c_str())) {
-    LOG_ERR("SYNC", "Could not move bookmarks of %s", from.c_str());
-  }
-  RECENT_BOOKS.updatePath(from, to, oldCache, cacheMoved ? newCache : oldCache);
-  syncEngine::sleepBookMoved(from, to);
-  if (APP_STATE.openEpubPath == from) {
-    APP_STATE.openEpubPath = to;
-    APP_STATE.saveToFile();
-  }
-
-  // A failed download is then retried at the new path.
-  if (autosync::SyncedBook* book = autosync::findSyncedBook(synced, job.entry.id)) {
-    book->path = job.dest;
-    autosync::saveSyncState(synced);
-  }
 }
 
 // Stages into "<dest>.sync" so a failed or non-EPUB answer never replaces the copy on the card.

@@ -25,7 +25,6 @@
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
 #include "sync/AutoSyncRecent.h"
-#include "sync/AutoSyncWifi.h"
 #include "sync/ReadTimes.h"
 #include "sync/SyncEngine.h"
 #include "util/PluginEvents.h"
@@ -126,7 +125,6 @@ bool KOReaderSyncActivity::pullProgressOnly(syncEngine::Pull& pull) const {
 }
 
 void KOReaderSyncActivity::startAutoOpen() {
-  deadline.emplace(millis(), autosync::SESSION_BUDGET_MS);
   {
     RenderLock lock(*this);
     state = CONNECTING;
@@ -135,17 +133,22 @@ void KOReaderSyncActivity::startAutoOpen() {
 
   bool connected = false;
   {
-    // connectSavedWifi() writes the last-connected SSID to SD; keep the render task off the bus meanwhile.
+    // joinSavedWifi() reads the saved networks from SD; keep the render task off the bus meanwhile.
     RenderLock lock(*this);
-    connected = autosync::connectSavedWifi(*deadline);
+    connected = autosync::joinSavedWifi();
   }
   if (!connected) {
     LOG_INF("KOSync", "Auto sync: no saved network joined, back to reader");
+    if (WiFi.getMode() != WIFI_MODE_NULL) {
+      WiFi.disconnect(true);
+      WiFi.mode(WIFI_OFF);
+    }
     returnToReader();
     return;
   }
 
   wifiActivated = true;
+  deadline.emplace(millis(), autosync::SESSION_BUDGET_MS);
   onWifiSelectionComplete(true);
 }
 

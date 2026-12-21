@@ -471,6 +471,11 @@ static bool joinWifiForSleep(const bool showPopup) {
   return true;
 }
 
+bool autosync::joinSavedWifi() {
+  sleepJoinFailed = false;  // each open may try again; enterDeepSleep() resets it for sleep
+  return joinWifiForSleep(false);
+}
+
 constexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};
 
 // Plugin-event delivery on the way into deep sleep. sleep.enter is delivered

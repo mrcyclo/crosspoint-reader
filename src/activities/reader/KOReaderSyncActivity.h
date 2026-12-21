@@ -27,7 +27,7 @@ struct Pull;
  */
 class KOReaderSyncActivity final : public Activity, private UiAppHost {
  public:
-  // AutoOpen: no prompts, saved networks only, bounded by autosync::SESSION_BUDGET_MS.
+  // AutoOpen: no prompts, saved networks only; once online, bounded by autosync::SESSION_BUDGET_MS.
   enum class Mode { Manual, AutoOpen };
 
   explicit KOReaderSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& epubPath,

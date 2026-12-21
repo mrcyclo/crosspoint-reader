@@ -11,9 +11,7 @@
 // Library "Sync Books": refreshes the books already on the card from the first
 // OPDS server's acquisition feed; books not on the card are never downloaded.
 // Entries are matched by id against SYNC_STATE_FILE; a changed `updated`
-// re-downloads, and a changed destination path (renamed title or author)
-// moves the old file and its highlights to the new path, then downloads over it;
-// an old copy that cannot be moved is left on the card.
+// re-downloads into the same file, also when the title or author was renamed.
 // See autosync::planBook. Each feed page is planned as it arrives, so only the
 // books to download are kept.
 // A changed book marks the library index dirty. When it brought Wi-Fi up, it
@@ -35,9 +33,7 @@ class LibrarySyncActivity final : public Activity {
 
   struct Job {
     autosync::FeedEntry entry;
-    autosync::BookAction action;
     std::string dest;
-    std::string previousPath;
   };
 
   State state = State::Loading;
@@ -65,7 +61,6 @@ class LibrarySyncActivity final : public Activity {
   void planEntry(const autosync::FeedEntry& entry);
   void finishPlanning();
   void runNextJob();
-  void moveToDest(const Job& job);
   bool downloadBook(const Job& job);
   void pollCancel(bool refreshInput);
   void fail(StrId message);

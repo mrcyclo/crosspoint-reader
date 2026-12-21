@@ -120,64 +120,58 @@ TEST(SyncStateTest, RoundTrip) {
 
 TEST(PlanBookTest, NoPreviousAndMissingSkips) {
   const FeedEntry e = entryWith("u1", 100);
-  EXPECT_EQ(planBook(e, nullptr, "/a.epub", std::nullopt, false), BookAction::Skip);
+  EXPECT_EQ(planBook(e, nullptr, std::nullopt, false, false), BookAction::Skip);
 }
 
 TEST(PlanBookTest, NoPreviousAndSameSizeAdopts) {
   const FeedEntry e = entryWith("u1", 100);
-  EXPECT_EQ(planBook(e, nullptr, "/a.epub", 100, false), BookAction::Adopt);
+  EXPECT_EQ(planBook(e, nullptr, 100, false, false), BookAction::Adopt);
 }
 
 TEST(PlanBookTest, NoPreviousAndDifferentSizeRedownloads) {
   const FeedEntry e = entryWith("u1", 100);
-  EXPECT_EQ(planBook(e, nullptr, "/a.epub", 99, false), BookAction::Redownload);
+  EXPECT_EQ(planBook(e, nullptr, 99, false, false), BookAction::Redownload);
 }
 
 TEST(PlanBookTest, NoPreviousAndUnknownLengthAdopts) {
   const FeedEntry e = entryWith("u1");
-  EXPECT_EQ(planBook(e, nullptr, "/a.epub", 100, false), BookAction::Adopt);
+  EXPECT_EQ(planBook(e, nullptr, 100, false, false), BookAction::Adopt);
 }
 
 TEST(PlanBookTest, PreviousFileDeletedForgets) {
   const FeedEntry e = entryWith("u2");
   const SyncedBook prev{"id", "u1", "/a.epub"};
-  EXPECT_EQ(planBook(e, &prev, "/a.epub", std::nullopt, false), BookAction::Forget);
-}
-
-TEST(PlanBookTest, PathChangedMovesAndRedownloads) {
-  const FeedEntry e = entryWith("u1");
-  const SyncedBook prev{"id", "u1", "/old.epub"};
-  EXPECT_EQ(planBook(e, &prev, "/a.epub", std::nullopt, true), BookAction::MoveAndRedownload);
+  EXPECT_EQ(planBook(e, &prev, std::nullopt, false, false), BookAction::Forget);
 }
 
 TEST(PlanBookTest, UpdatedChangedRedownloads) {
   const FeedEntry e = entryWith("u2");
   const SyncedBook prev{"id", "u1", "/a.epub"};
-  EXPECT_EQ(planBook(e, &prev, "/a.epub", 100, true), BookAction::Redownload);
+  EXPECT_EQ(planBook(e, &prev, 100, true, false), BookAction::Redownload);
 }
 
 TEST(PlanBookTest, UnchangedSkips) {
   const FeedEntry e = entryWith("u1");
   const SyncedBook prev{"id", "u1", "/a.epub"};
-  EXPECT_EQ(planBook(e, &prev, "/a.epub", 100, true), BookAction::Skip);
+  EXPECT_EQ(planBook(e, &prev, 100, true, false), BookAction::Skip);
 }
 
 TEST(PlanBookTest, BrowserRecordedSameSizeAdopts) {
   const FeedEntry e = entryWith("u1", 100);
   const SyncedBook prev{"id", "", "/server-name.epub"};
-  EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Adopt);
+  EXPECT_EQ(planBook(e, &prev, 100, true, false), BookAction::Adopt);
 }
 
 TEST(PlanBookTest, BrowserRecordedUnknownLengthAdopts) {
   const FeedEntry e = entryWith("u1");
   const SyncedBook prev{"id", "", "/server-name.epub"};
-  EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Adopt);
+  EXPECT_EQ(planBook(e, &prev, 100, true, false), BookAction::Adopt);
 }
 
 TEST(PlanBookTest, BrowserRecordedDifferentSizeRedownloads) {
   const FeedEntry e = entryWith("u1", 120);
   const SyncedBook prev{"id", "", "/server-name.epub"};
-  EXPECT_EQ(planBook(e, &prev, "/server-name.epub", 100, true), BookAction::Redownload);
+  EXPECT_EQ(planBook(e, &prev, 100, true, false), BookAction::Redownload);
 }
 
 TEST(TsvSafeTest, RejectsSeparators) {
@@ -264,5 +258,14 @@ TEST(OpdsSyncFeedTest, LongTextKeepsLaterFields) {
 
 TEST(PlanBookTest, NoPreviousAndUnknownLengthEmptyCopyRedownloads) {
   const FeedEntry e = entryWith("u1");
-  EXPECT_EQ(planBook(e, nullptr, "/a.epub", 0, false), BookAction::Redownload);
+  EXPECT_EQ(planBook(e, nullptr, 0, false, false), BookAction::Redownload);
+}
+
+TEST(PlanBookTest, NoPreviousAndFileOfAnotherBookSkips) {
+  EXPECT_EQ(planBook(entryWith("u1", 120), nullptr, 100, false, true), BookAction::Skip);
+  EXPECT_EQ(planBook(entryWith("u1"), nullptr, 100, false, true), BookAction::Skip);
+}
+
+TEST(PlanBookTest, NoPreviousAndSameBookUnderNewIdAdopts) {
+  EXPECT_EQ(planBook(entryWith("u1", 100), nullptr, 100, false, true), BookAction::Adopt);
 }
