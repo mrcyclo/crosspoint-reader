@@ -472,7 +472,7 @@ static bool joinWifiForSleep(const bool showPopup) {
 }
 
 bool autosync::joinSavedWifi() {
-  sleepJoinFailed = false;
+  sleepJoinFailed = false;  // each open may try again; enterDeepSleep() resets it for sleep
   return joinWifiForSleep(false);
 }
 

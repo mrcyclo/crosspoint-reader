@@ -227,9 +227,10 @@ bool dropUnlistedUndated(std::vector<SyncedBook>& books, const std::vector<std::
 }
 
 BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, const std::optional<size_t> destSize,
-                    const bool previousExists) {
+                    const bool previousExists, const bool destTracked) {
   if (!previous) {
     if (!destSize) return BookAction::Skip;
+    if (destTracked && (entry.length == 0 || *destSize != entry.length)) return BookAction::Skip;
     // Without a length only an empty copy is known to be wrong, and a download wipes the reading position.
     if (entry.length == 0) return *destSize > 0 ? BookAction::Adopt : BookAction::Redownload;
     return *destSize == entry.length ? BookAction::Adopt : BookAction::Redownload;

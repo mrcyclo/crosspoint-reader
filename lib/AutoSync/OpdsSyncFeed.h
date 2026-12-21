@@ -71,9 +71,11 @@ constexpr const char* SYNC_STATE_FILE = "/.crosspoint/opds-sync.tsv";
 // Only books already on the card are kept up to date; new ones are never downloaded.
 // Adopt records an untracked copy whose size matches the feed (or a non-empty one when the feed gives
 // no size), or dates a row the OPDS browser recorded with no date; Forget drops a tracked book the
-// user deleted from the card.
+// user deleted from the card. destTracked: another tracked book already owns the file. A renamed book
+// keeps its old file name, so a different book may map to it; only an identical size is taken as the
+// same book listed under a new id.
 enum class BookAction { Skip, Adopt, Forget, Redownload };
 BookAction planBook(const FeedEntry& entry, const SyncedBook* previous, std::optional<size_t> destSize,
-                    bool previousExists);
+                    bool previousExists, bool destTracked);
 
 }  // namespace autosync

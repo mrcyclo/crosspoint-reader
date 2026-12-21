@@ -12,6 +12,7 @@
 #include <OpdsTransport.h>
 #include <WiFi.h>
 
+#include <algorithm>
 #include <cstdio>
 
 #include "MappedInputManager.h"
@@ -236,7 +237,10 @@ void LibrarySyncActivity::planEntry(const autosync::FeedEntry& entry) {
   const bool needsSize = !previous || previous->updated.empty();
   const std::optional<size_t> destSize = needsSize ? fileSize(dest) : std::nullopt;
   const bool previousExists = previous && Storage.exists(dest.c_str());
-  const autosync::BookAction action = autosync::planBook(entry, previous, destSize, previousExists);
+  const bool destTracked =
+      !previous &&
+      std::any_of(synced.begin(), synced.end(), [&](const autosync::SyncedBook& book) { return book.path == dest; });
+  const autosync::BookAction action = autosync::planBook(entry, previous, destSize, previousExists, destTracked);
   switch (action) {
     case autosync::BookAction::Skip:
       break;
