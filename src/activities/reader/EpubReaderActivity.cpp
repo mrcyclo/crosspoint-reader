@@ -1541,7 +1541,8 @@ bool EpubReaderActivity::launchKOReaderSync(const KOReaderSyncActivity::Mode mod
     localPos.hasVisibleTextOffset = true;
   }
   // A finished book waits to jump to its last page: hand over the end of the last chapter, not its start.
-  if (autoOpenUnlaid && pendingPageJump.has_value()) {
+  const bool atBookEnd = autoOpenUnlaid && pendingPageJump.has_value();
+  if (atBookEnd) {
     localPos = {currentSpineIndex, 1, 2};
     localPos.hasResolvedSpineIndex = true;
   }
@@ -1576,6 +1577,8 @@ bool EpubReaderActivity::launchKOReaderSync(const KOReaderSyncActivity::Mode mod
       GfxRenderer::FrameBufferLoan loan(renderer);
       localKoPos = ProgressMapper::toSavedProgress(epub, localPos);
     }
+    // The 1/2 above only meant the chapter's end: the sync must not take it for the real page count.
+    if (atBookEnd) localPos.totalPages = 0;
     // The destructor can no longer save the back-stack once epub is gone.
     if (footnoteDepth > 0) saveLinkStack();
     rememberBookOnceRendered();
