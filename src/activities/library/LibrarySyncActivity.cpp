@@ -310,7 +310,7 @@ void LibrarySyncActivity::moveToDest(const Job& job) {
   const std::string& from = job.previousPath;
   const std::string& to = job.dest;
   if (!Storage.exists(from.c_str()) || Storage.exists(to.c_str())) return;
-  const std::string oldCache = Epub::makeCachePath(from, "/.crosspoint", from);
+  const std::string oldCache = Epub::findCachePath(from, "/.crosspoint");
   if (!ClippingStore::moveBook(from, to)) {
     LOG_ERR("SYNC", "Could not move %s -> %s", from.c_str(), to.c_str());
     return;
@@ -381,8 +381,7 @@ bool LibrarySyncActivity::downloadBook(const Job& job) {
     return false;
   }
   // The cache folder is named after the file's size and date, so it is found before the file changes.
-  const std::string oldCache =
-      Storage.exists(job.dest.c_str()) ? Epub::makeCachePath(job.dest, "/.crosspoint", job.dest) : "";
+  const std::string oldCache = Storage.exists(job.dest.c_str()) ? Epub::findCachePath(job.dest, "/.crosspoint") : "";
   if (!Storage.replaceFile(staged.c_str(), job.dest.c_str())) {
     LOG_ERR("SYNC", "Could not move download into place: %s", job.dest.c_str());
     Storage.remove(staged.c_str());

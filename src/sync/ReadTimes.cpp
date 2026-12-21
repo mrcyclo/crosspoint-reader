@@ -28,7 +28,7 @@ struct Session {
 Session session;
 
 // Opens the book for its size and modification time, which name the cache folder.
-std::string cacheDir(const std::string& bookPath) { return Epub::makeCachePath(bookPath, "/.crosspoint", bookPath); }
+std::string cacheDir(const std::string& bookPath) { return Epub::findCachePath(bookPath, "/.crosspoint"); }
 
 std::string recordPath(const std::string& dir) { return dir + "/read-times.bin"; }
 
