@@ -58,9 +58,9 @@ bool sleepSyncPending();
 bool prepareSleepSync();
 
 // Syncs the recorded book without asking anything: extensions first, then the
-// local position is uploaded unless the server is further ahead, which is left
-// for a manual sync. The caller has WiFi up; C3 callers also hold a
-// FrameBufferLoan with rendering locked, as for pull().
+// local position is uploaded when autosync::shouldPushOnSleep allows it. The
+// caller has WiFi up; C3 callers also hold a FrameBufferLoan with rendering
+// locked, as for pull().
 void syncOnSleep();
 
 }  // namespace syncEngine

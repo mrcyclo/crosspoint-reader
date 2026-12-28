@@ -355,6 +355,7 @@ bool EpubReaderActivity::loadBook() {
   // A finished book reopens on its last page.
   if (isAtEndOfBook()) onReturnFromEndOfBook();
 
+  if (!progressLoaded) autosync::notePositionUnread(bookPath);
   // Decided once, before the first page.
   autoOpenSyncPending = autosync::syncOnOpenWanted(skipSyncOnce, bookPath, progressLoaded);
 
