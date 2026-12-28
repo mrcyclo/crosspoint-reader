@@ -63,6 +63,15 @@ void updateReadTimes(const std::string& bookPath, Update update) {
 
 std::optional<ReadTimes> loadReadTimes(const std::string& bookPath) { return loadFrom(cacheDir(bookPath)); }
 
+void notePositionUnread(const std::string& bookPath) {
+  const std::string dir = cacheDir(bookPath);
+  if (!Storage.exists((dir + "/progress.bin").c_str())) return;
+  const std::string path = recordPath(dir);
+  if (Storage.exists(path.c_str()) && !Storage.remove(path.c_str())) {
+    LOG_ERR("SYNC", "Could not remove read times for %s", bookPath.c_str());
+  }
+}
+
 void notePositionSaved(const std::string& bookPath, const int spineIndex, const int page,
                        const std::optional<uint32_t> offset, const Section* section) {
   std::optional<uint32_t> end;
